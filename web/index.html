@@ -201,18 +201,20 @@ pre{overflow-x:auto;font-size:12px;background:var(--panel);padding:12px;border-r
             <div class="inline"><input type="text" id="joinCode" maxlength="6" placeholder="Código" aria-label="Código de sala" autocapitalize="characters"><button id="joinBtn">Unirme</button></div>
           </div>
           <div id="netRoom" hidden>
-            <div class="code"><span id="roomCode"></span><button id="copyCode">Copiar código</button></div>
+            <div class="code"><span id="roomCode"></span><button id="copyCode">Copiar enlace</button></div>
             <div class="players" id="netPlayers" style="margin-top:12px"></div>
             <div class="field" id="delayField" style="margin-top:12px">
               <label for="delay">Retardo de entrada (más alto aguanta mejor una conexión lenta)</label>
               <select id="delay"><option value="3">3 cuadros</option><option value="4">4 cuadros</option><option value="5" selected>5 cuadros</option><option value="6">6 cuadros</option><option value="8">8 cuadros</option><option value="10">10 cuadros</option></select>
             </div>
             <p id="netStatus" class="note"></p>
+            <label class="check" style="display:flex;gap:8px;align-items:center;margin:4px 0 10px"><input type="checkbox" id="autoStart" checked> Empezar solo cuando los dos tengan el mismo juego</label>
             <div class="inline"><button class="primary" id="startNet" disabled>Empezar partida</button><button id="leaveNet">Salir de la sala</button></div>
           </div>
           <p class="note" id="netAvail" style="margin-top:14px"></p>
           <details><summary>Cómo funciona</summary>
-            <p class="note">Cada jugador carga su propia copia de la misma ROM; nunca se envía el juego. Solo viajan los botones que pulsa cada uno. Tu amigo necesita una cuenta de Claude y que compartas esta página con él desde el menú Compartir. Quien crea la sala es el jugador 1. La partida empieza desde cero, sin la partida de la pila, y los estados guardados se desactivan mientras juegan en línea.</p>
+            <p class="note">Crea la sala y pásale el enlace a tu amigo: al abrirlo entra solo a tu sala. Cada jugador carga su propia copia de la misma ROM; nunca se envía el juego, solo los botones que pulsa cada uno. En cuanto los dos tienen el mismo juego, la partida empieza sola. Quien crea la sala es el jugador 1. La partida empieza desde cero, sin la partida de la pila, y los estados guardados se desactivan mientras juegan en línea.</p>
+            <p class="note" id="netHow"></p>
           </details>
         </div>
       </section>
@@ -235,6 +237,7 @@ pre{overflow-x:auto;font-size:12px;background:var(--panel);padding:12px;border-r
         <h2>Créditos y licencia</h2>
         <p>El núcleo es <a href="https://github.com/libretro/snes9x">Snes9x</a> (versión libretro), © 1996–2023 Gary Henderson, Jerremy Koot y el equipo de Snes9x. Se distribuye gratis para uso no comercial bajo su propia licencia.</p>
         <details><summary>Leer la licencia de Snes9x</summary><pre id="lic">Cargando…</pre></details>
+        <p>El juego en línea fuera de claude.ai usa <a href="https://peerjs.com">PeerJS</a> (licencia MIT, texto en <a href="peerjs-LICENSE.txt">peerjs-LICENSE.txt</a>) y su servidor público gratuito para que los dos navegadores se encuentren.</p>
         <p class="note">No incluye juegos. Usa solo copias de juegos que te pertenezcan. Acepta .sfc, .smc, .swc y .fig sin comprimir. Si el navegador no permite WebAssembly, se usa una versión en JavaScript más lenta.</p>
         <p class="note" id="engine"></p>
       </section>

@@ -18,6 +18,8 @@ desde su equipo, y el archivo nunca sale del navegador.
 | `web/index.html`, `web/app.js` | La página: video en canvas, audio con Web Audio, controles, guardados, multijugador |
 | `web/snes9x.js`, `web/snes9x.wasm` | Núcleo compilado (WebAssembly) |
 | `web/snes9x-asmjs.js` | Mismo núcleo en JavaScript puro, por si el navegador bloquea WebAssembly |
+| `web/peerjs.min.js` | [PeerJS](https://peerjs.com) 1.5.5 (MIT), para el juego en línea fuera de claude.ai |
+| `deploy-pages.sh` | Copia `web/` a la rama `gh-pages` para GitHub Pages |
 | `build.sh` | Descarga Snes9x en un commit fijo y compila todo |
 | `tools/make_test_rom.py` | Genera una ROM de prueba propia (pantalla roja, verde al pulsar un botón del mando 1 o 2) |
 | `tests/` | Pruebas en Node del núcleo, de la página y de dos páginas jugando en línea |
@@ -65,16 +67,28 @@ estado, 1–4 elegir ranura, F8 pantalla completa.
 
 ## Multijugador en línea
 
-Funciona cuando la página se abre como artefacto en claude.ai, porque usa la
-sala en vivo del artefacto (`claude.use("room")`) para pasar los botones. Fuera
-de ahí la pestaña lo indica y el modo local sigue funcionando.
+La página elige sola cómo conectar a los dos jugadores:
 
-1. Los dos cargan la misma ROM, cada uno desde su equipo. La página compara la
-   huella SHA-256 de ambas y no deja empezar si no coinciden. La ROM nunca se envía.
-2. Uno pulsa **Crear sala** y le pasa el código de cinco letras al otro, que
-   pulsa **Unirme**. El que crea la sala es el jugador 1.
-3. El jugador 1 pulsa **Empezar partida**. Ambos reinician el juego desde cero
-   (sin la partida guardada de la batería) y avanzan en paralelo.
+- **Como artefacto en claude.ai:** usa la sala en vivo del artefacto
+  (`claude.use("room")`). Tu amigo necesita una cuenta de Claude y que le
+  compartas la página.
+- **En GitHub Pages o cualquier otro sitio:** conexión directa WebRTC entre
+  los dos navegadores con PeerJS. Para encontrarse usan el servidor público
+  gratuito de PeerJS (`0.peerjs.com`), sin cuentas; si ese servidor no está
+  disponible, no se puede crear la sala. Algunas redes de empresa o colegio
+  bloquean WebRTC.
+
+Pasos:
+
+1. Uno pulsa **Crear sala** y luego **Copiar enlace**, y se lo envía a su
+   amigo. El enlace (`…?sala=CÓDIGO`) entra directamente a la sala; también se
+   puede escribir el código a mano. El que crea la sala es el jugador 1.
+2. Cada uno carga su propia copia de la misma ROM. La página compara la huella
+   SHA-256 de ambas; la ROM nunca se envía, y al invitado se le dice qué juego
+   cargar.
+3. En cuanto los dos tienen el mismo juego, la partida empieza sola (se puede
+   desactivar y usar el botón **Empezar partida**). Ambos reinician el juego
+   desde cero, sin la partida guardada de la batería.
 
 Cómo se mantiene la sincronía: cada cuadro se ejecuta solo cuando están los
 botones de los dos jugadores para ese cuadro (lockstep con un retraso de
@@ -85,8 +99,21 @@ página avisa. Durante la partida en línea se desactivan los estados, la pausa 
 el avance rápido. Si el otro jugador desaparece más de 6 segundos, la partida
 sigue en modo local.
 
+## GitHub Pages
+
+```bash
+bash deploy-pages.sh        # actualiza la rama gh-pages con el contenido de web/
+git push origin gh-pages
+```
+
+Luego, en GitHub: Settings → Pages → Build and deployment → Source: *Deploy
+from a branch*, rama `gh-pages`, carpeta `/ (root)`. La página queda en
+`https://<usuario>.github.io/snes-emu-wasm/`. En una cuenta gratuita, Pages solo
+funciona si el repositorio es público.
+
 ## Licencia
 
 Snes9x tiene su propia licencia (gratis para uso no comercial); el texto
 completo está en `web/snes9x-LICENSE.txt` y se aplica a los archivos
 compilados `web/snes9x*`. Respeta esa licencia si distribuyes este proyecto.
+PeerJS es MIT; su licencia está en `web/peerjs-LICENSE.txt`.

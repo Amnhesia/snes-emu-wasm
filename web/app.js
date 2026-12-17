@@ -512,26 +512,125 @@ const net = {
   local: new Map(), remote: new Map(), remoteMax: -1, hashes: new Map(), ck: null,
   stallSince: 0, lastSeen: 0, desync: false, unsub: null
 };
+/* Two ways to reach the other player, with the same shape (join, presence,
+   onPeers, leave): the live room of a claude.ai artifact, or, on any other
+   site such as GitHub Pages, a direct WebRTC link set up through PeerJS and
+   its free public broker (0.peerjs.com). */
+const inFrame = (() => { try { return window.self !== window.top; } catch (e) { return true; } })();
+const PEER_PREFIX = 'snesemu-v1-';
+function peerTransport() {
+  const Peer = window.Peer;
+  return {
+    kind: 'peer',
+    join(name, role) {
+      const id = PEER_PREFIX + name.replace(/^snes-/, '');
+      const mine = {}, subs = [], errs = [];
+      let conn = null, other = null, otherId = '', peer, closed = false, lastSent = '';
+      const view = () => ({ peers: other ? [{ peer: otherId, isMe: false, sameTab: false, kind: 'viewer', presence: other }] : [], joined: [], left: [], updated: [] });
+      const notify = () => subs.forEach(f => { try { f(view()); } catch (e) { console.warn(e); } });
+      const fail = msg => errs.forEach(f => f(new Error(msg)));
+      const send = () => {
+        if (!conn || !conn.open) return;
+        const txt = JSON.stringify(mine);
+        if (txt === lastSent) return;
+        lastSent = txt;
+        try { conn.send(txt); } catch (e) {}
+      };
+      const attach = c => {
+        if (conn && conn.open && c !== conn) { c.on('open', () => c.close()); return; }
+        conn = c; otherId = c.peer; lastSent = '';
+        c.on('open', () => { send(); });
+        c.on('data', d => {
+          try { const v = JSON.parse(typeof d === 'string' ? d : ''); if (v && typeof v === 'object') { other = v; notify(); } } catch (e) {}
+        });
+        c.on('close', () => { if (conn === c) { conn = null; other = null; notify(); } });
+        c.on('error', () => {});
+      };
+      return new Promise((resolve, reject) => {
+        peer = role === 'host' ? new Peer(id, { debug: 0 }) : new Peer({ debug: 0 });
+        let opened = false;
+        peer.on('open', () => {
+          opened = true;
+          if (role !== 'host') attach(peer.connect(id, { reliable: true, serialization: 'raw' }));
+          resolve(ch);
+        });
+        peer.on('connection', c => { if (role === 'host') attach(c); else c.close(); });
+        peer.on('error', e => {
+          const t = e && e.type;
+          const msg = t === 'unavailable-id' ? 'taken' : t === 'peer-unavailable' ? 'nohost' : t === 'network' || t === 'server-error' || t === 'socket-error' ? 'network' : 'other';
+          if (!opened) reject(new Error(msg)); else fail(msg);
+        });
+        peer.on('disconnected', () => { if (!closed) try { peer.reconnect(); } catch (e) {} });
+        const ch = {
+          async presence(patch) { Object.assign(mine, patch); send(); },
+          onPeers(fn, onErr) { subs.push(fn); if (onErr) errs.push(onErr); setTimeout(() => fn(view())); return () => { subs.splice(subs.indexOf(fn), 1); }; },
+          async leave() { closed = true; try { conn && conn.close(); peer.destroy(); } catch (e) {} }
+        };
+      });
+    }
+  };
+}
 const roomPromise = (async () => {
-  for (let i = 0; i < 50 && !(window.claude && window.claude.use); i++) await new Promise(r => setTimeout(r, 100));
-  if (!(window.claude && window.claude.use)) return null;
-  try { return await window.claude.use('room'); } catch (e) { return null; }
+  if (inFrame) {
+    for (let i = 0; i < 50 && !(window.claude && window.claude.use); i++) await new Promise(r => setTimeout(r, 100));
+    if (window.claude && window.claude.use) {
+      try { const r = await window.claude.use('room'); if (r) return r; } catch (e) {}
+    }
+  }
+  try {
+    if (!window.Peer) await loadScript('peerjs.min.js');
+    if (window.Peer && window.RTCPeerConnection) return peerTransport();
+  } catch (e) {}
+  return null;
 })();
 roomPromise.then(ns => {
   net.ns = ns;
-  $('netAvail').textContent = ns ? '' : 'El juego en línea no está disponible en esta vista. Funciona al abrir la página en claude.ai con tu cuenta, y tu amigo necesita que la compartas con él.';
+  $('netAvail').textContent = ns ? '' : 'El juego en línea no está disponible en este navegador.';
+  $('netHow').textContent = ns && ns.kind === 'peer'
+    ? 'Aquí la conexión es directa entre los dos navegadores. Para encontrarse usan el servidor público gratuito de PeerJS, sin cuentas. Algunas redes de empresa o colegio bloquean este tipo de conexión.'
+    : 'En claude.ai, tu amigo necesita una cuenta de Claude y que compartas esta página con él desde el menú Compartir.';
+  $('copyCode').textContent = ns && ns.kind === 'peer' && !inFrame ? 'Copiar enlace' : 'Copiar código';
   for (const id of ['hostBtn', 'joinBtn']) $(id).disabled = !ns;
+  if (ns && invite) netEnter(invite, 'guest');
 });
+/* an invite link: ?sala=CODE (or #sala=CODE) opens straight into that room */
+const invite = (() => {
+  try {
+    const m = (location.search + '&' + location.hash).match(/[?&#]sala=([A-Za-z0-9]{4,8})/);
+    return m ? m[1].toUpperCase() : '';
+  } catch (e) { return ''; }
+})();
+if (invite) {
+  $('joinCode').value = invite;
+  setTimeout(() => { selectTab($('t-multi')); setMode(true); });
+}
 $('netName').value = lsGet('snes-net-name', '');
 const randCode = () => { const a = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; let s = ''; for (let i = 0; i < 5; i++) s += a[Math.floor(Math.random() * a.length)]; return s; };
+let entering = false;
 async function netEnter(code, role) {
-  if (!net.ns) return;
+  if (!net.ns || entering || net.ch) return;
+  entering = true;
   net.name = ($('netName').value || '').trim().slice(0, 20) || (role === 'host' ? 'Jugador 1' : 'Jugador 2');
   lsSet('snes-net-name', $('netName').value.trim());
   net.code = code; net.role = role; net.other = null; net.otherPeer = ''; net.epoch = 0; net.playing = false;
-  try { net.ch = await net.ns.join('snes-' + code.toLowerCase()); }
-  catch (e) { net.ch = net.ns; }
-  net.unsub = net.ch.onPeers(onPeers, err => { $('netStatus').textContent = 'Se perdió la conexión con la sala.'; });
+  $('netAvail').textContent = 'Conectando…';
+  try { net.ch = await net.ns.join('snes-' + code.toLowerCase(), role); }
+  catch (e) {
+    if (net.ns.kind === 'peer') {
+      entering = false;
+      const why = { taken: 'Ese código ya está en uso; crea la sala otra vez.', nohost: 'No encontré esa sala. Revisa el código, o pide a tu amigo que la cree de nuevo y te pase el enlace.', network: 'No pude conectar con el servidor que une a los jugadores. Revisa tu conexión a internet.' }[e.message];
+      $('netAvail').textContent = why || 'No se pudo abrir la sala.';
+      if (e.message === 'taken' && role === 'host') return netEnter(randCode(), 'host');
+      return;
+    }
+    net.ch = net.ns;
+  }
+  entering = false;
+  $('netAvail').textContent = '';
+  net.unsub = net.ch.onPeers(onPeers, err => {
+    const msg = err && err.message === 'nohost' ? 'No encontré esa sala. Pide a tu amigo que la cree de nuevo.' : 'Se perdió la conexión con la sala.';
+    $('netStatus').textContent = msg;
+  });
   $('roomCode').textContent = code;
   $('netIdle').hidden = true; $('netRoom').hidden = false;
   $('delayField').hidden = role !== 'host';
@@ -541,7 +640,8 @@ async function netLeave() {
   if (net.playing) stopNet('Saliste de la partida en línea.');
   try { net.unsub && net.unsub(); } catch (e) {}
   try { if (net.ch && net.ch !== net.ns) await net.ch.leave(); else if (net.ch) await net.ch.presence({ np: null }); } catch (e) {}
-  net.ch = null; net.code = ''; net.role = ''; net.other = null;
+  if (net.autoT) { clearTimeout(net.autoT); net.autoT = 0; }
+  net.ch = null; net.code = ''; net.role = ''; net.other = null; entering = false;
   $('netIdle').hidden = false; $('netRoom').hidden = true;
 }
 $('hostBtn').addEventListener('click', () => netEnter(randCode(), 'host'));
@@ -551,9 +651,16 @@ $('joinBtn').addEventListener('click', () => {
   netEnter(c, 'guest');
 });
 $('leaveNet').addEventListener('click', netLeave);
+function inviteLink() {
+  if (inFrame || !net.ns || net.ns.kind !== 'peer') return '';
+  try { return location.origin + location.pathname + '?sala=' + net.code; } catch (e) { return ''; }
+}
 $('copyCode').addEventListener('click', () => {
-  navigator.clipboard.writeText(net.code).then(() => toast('Código copiado'), () => toast('No se pudo copiar; dícteselo: ' + net.code));
+  const link = inviteLink(), text = link || net.code;
+  navigator.clipboard.writeText(text).then(() => toast(link ? 'Enlace copiado; envíaselo a tu amigo' : 'Código copiado'),
+    () => toast('No se pudo copiar; pásale esto: ' + text));
 });
+$('autoStart').addEventListener('change', () => renderNet());
 $('delay').addEventListener('change', e => { net.delay = +e.target.value; netPublish(); });
 
 function netPublish() {
@@ -620,7 +727,7 @@ function stopNet(msg) {
   netPublish(); renderNet();
 }
 $('startNet').addEventListener('click', () => {
-  if (!net.other || !romBytes || net.other.hash !== romKey) return;
+  if (net.playing || !net.other || !romBytes || net.other.hash !== romKey) return;
   startNet(1 + Math.floor(Math.random() * 1e9), net.delay);
 });
 function netTick(dt, localMask) {
@@ -674,11 +781,19 @@ function renderNet() {
   const ready = !!(net.other && romKey && net.other.hash === romKey);
   let status;
   if (net.playing) status = 'Jugando en línea.';
+  else if (!romKey && net.other && net.other.title) status = `Carga tu copia de «${String(net.other.title).slice(0, 40)}» para empezar.`;
   else if (!romKey) status = 'Carga el juego antes de empezar.';
-  else if (!net.other) status = 'Cuando tu amigo entre con el código, aparecerá aquí.';
+  else if (!net.other) status = inviteLink() ? 'Copia el enlace y envíaselo a tu amigo. Cuando entre, aparecerá aquí.' : 'Cuando tu amigo entre con el código, aparecerá aquí.';
   else if (!ready) status = 'Los dos tienen que cargar exactamente la misma ROM.';
-  else status = net.role === 'host' ? 'Todo listo. Pulsa Empezar partida.' : 'Todo listo. Esperando a que el jugador 1 empiece.';
+  else if (net.role === 'host') status = $('autoStart').checked ? 'Todo listo. La partida empieza en un momento…' : 'Todo listo. Pulsa Empezar partida.';
+  else status = 'Todo listo. La partida empieza en un momento…';
   $('netStatus').textContent = status;
+  if (ready && !net.playing && net.role === 'host' && $('autoStart').checked) {
+    if (!net.autoT) net.autoT = setTimeout(() => {
+      net.autoT = 0;
+      if (!net.playing && net.other && romKey && net.other.hash === romKey && $('autoStart').checked) startNet(1 + Math.floor(Math.random() * 1e9), net.delay);
+    }, 1500);
+  } else if (net.autoT) { clearTimeout(net.autoT); net.autoT = 0; }
   $('startNet').hidden = net.role !== 'host';
   $('startNet').disabled = !ready || net.playing;
   $('startNet').textContent = net.playing ? 'Jugando' : 'Empezar partida';

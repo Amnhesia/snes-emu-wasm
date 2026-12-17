@@ -2,7 +2,9 @@
 // through a fake live room that delays and drops presence updates. Checks
 // that both copies load the ROM, see each other, start the online game and
 // stay in step (equal RAM checksums at the same frames) under random input.
-// Also checks the single-player page: ROM load, drawing, keys, save states.
+// Also checks the single-player page (ROM load, drawing, keys, save states)
+// and the GitHub Pages path: a fake PeerJS link, an invite link with the
+// room code, and the game starting by itself once both have the same ROM.
 // Usage: node page_test.cjs <web dir> <rom> [nowasm]
 const fs = require('fs'), path = require('path'), vm = require('vm');
 const [webDir, romFile, mode] = process.argv.slice(2);
@@ -43,14 +45,49 @@ function pumpRoom() {
   while (room.queue.length && room.queue[0].at <= now) room.queue.shift().fn();
 }
 
-function makePage(label, withRoom) {
+/* fake PeerJS: peers find each other by id; messages arrive 30-120 ms later, in order */
+const peers = new Map();
+class FakeConn {
+  constructor(peer, other) { this.peer = peer; this.other = other; this.open = false; this.h = {}; this.lastAt = 0; }
+  on(t, f) { (this.h[t] = this.h[t] || []).push(f); }
+  emit(t, ...a) { (this.h[t] || []).forEach(f => f(...a)); }
+  send(d) { const to = this.mate; const at = Math.max(this.lastAt, now + 30 + rnd() * 90); this.lastAt = at; room.queue.push({ at, fn: () => to.open && to.emit('data', d) }); }
+  close() { for (const c of [this, this.mate]) if (c.open) { c.open = false; c.emit('close'); } }
+}
+class FakePeer {
+  constructor(id) {
+    this.h = {};
+    if (typeof id !== 'string') id = 'anon' + Math.floor(rnd() * 1e9);
+    this.id = id;
+    setTimeout(() => {
+      if (peers.has(id)) return this.emit('error', { type: 'unavailable-id' });
+      peers.set(id, this); this.emit('open', id);
+    });
+  }
+  on(t, f) { (this.h[t] = this.h[t] || []).push(f); }
+  emit(t, ...a) { (this.h[t] || []).forEach(f => f(...a)); }
+  connect(id) {
+    const mine = new FakeConn(id), target = peers.get(id); mine.owner = this.page;
+    setTimeout(() => {
+      if (!target) return this.emit('error', { type: 'peer-unavailable' });
+      const theirs = new FakeConn(this.id); theirs.owner = target.page;
+      mine.mate = theirs; theirs.mate = mine;
+      target.emit('connection', theirs);
+      mine.open = theirs.open = true; mine.emit('open'); theirs.emit('open');
+    }, 20);
+    return mine;
+  }
+  reconnect() {}
+  destroy() { peers.delete(this.id); }
+}
+function makePage(label, withRoom, opts = {}) {
   const listeners = {}, els = {}, rafs = [];
   const st = { label, frames: 0, lastImg: null, listeners, els, rafs, published: [] };
   const on = (map, t, f) => (map[t] = map[t] || []).push(f);
   function el(id) {
     const ls = {}, attrs = {};
     return { id, ls, value: id === 'vol' ? '70' : id === 'delay' ? '5' : '', disabled: false, textContent: '', innerHTML: '',
-      hidden: ['netRoom', 'multiOnline'].includes(id), dataset: {}, width: 256, height: 224, files: [], className: '',
+      hidden: ['netRoom', 'multiOnline'].includes(id), checked: id === 'autoStart', dataset: {}, width: 256, height: 224, files: [], className: '',
       classList: { add() {}, remove() {}, toggle() {} }, setAttribute: (k, v) => { attrs[k] = String(v); }, getAttribute: k => attrs[k],
       addEventListener: (t, f) => on(ls, t, f), click() {}, focus() {}, closest: () => null,
       getContext: () => ({ putImageData: img => { st.lastImg = img; st.frames++; }, drawImage() {} }),
@@ -76,6 +113,7 @@ function makePage(label, withRoom) {
       createElement: () => el('x'),
       body: { appendChild(s) {
         setTimeout(() => {
+          if (s.src === 'peerjs.min.js') { if (opts.peer) g.Peer = class extends FakePeer { constructor(...a) { super(...a); this.page = st; } }; return s.onload(); }
           try {
             vm.runInContext(fs.readFileSync(path.join(webDir, s.src), 'utf8') + '\n;globalThis.SnesCore = SnesCore;', ctx);
             s.onload();
@@ -84,13 +122,23 @@ function makePage(label, withRoom) {
       } }
     }
   };
-  g.window = g; g.globalThis = g;
+  g.window = g; g.globalThis = g; g.self = g; g.top = opts.top ? g : {};
+  g.location = { search: opts.search || '', hash: '', origin: 'https://amnhesia.github.io', pathname: '/snes-emu-wasm/' };
+  if (opts.peer) g.RTCPeerConnection = function () {};
+  g.navigator.clipboard.writeText = async t => { st.copied = t; };
   if (withRoom) {
     const ns = roomFor(label);
     const orig = ns.presence;
     const wrap = ch => { const p = ch.presence; ch.presence = async patch => { if (patch.np && patch.np.ck) st.published.push(patch.np.ck); return p(patch); }; return ch; };
     const j = ns.join; ns.join = async n => wrap(await j(n));
     g.claude = { use: async name => name === 'room' ? ns : null };
+  }
+  if (opts.peer) {
+    const conn = FakeConn.prototype.send;
+    if (!FakeConn.prototype._wrapped) {
+      FakeConn.prototype._wrapped = true;
+      FakeConn.prototype.send = function (d) { try { const v = JSON.parse(d); if (v.np && v.np.ck && this.owner) this.owner.published.push(v.np.ck); } catch (e) {} return conn.call(this, d); };
+    }
   }
   const ctx = vm.createContext(g);
   vm.runInContext(fs.readFileSync(path.join(webDir, 'app.js'), 'utf8'), ctx);
@@ -146,7 +194,8 @@ const check = (ok, msg) => { console.log((ok ? 'ok   ' : 'FAIL ') + msg); if (!o
   await step([a, b], 40);
   check(/Beto/.test(a.$('netPlayers').innerHTML) && /Mismo juego/.test(a.$('netPlayers').innerHTML), 'host sees the guest with the same game');
   check(!a.$('startNet').disabled, 'host can start');
-  a.click('startNet');
+  for (let i = 0; i < 200 && !/En línea/.test(a.$('netBadge').textContent); i++) { await step([a, b], 1); await wait(10); }
+  check(/En línea/.test(a.$('netBadge').textContent), 'the game started by itself once both had the same ROM');
   const keys = ['KeyX', 'KeyZ', 'ArrowUp', 'ArrowLeft', 'Enter', 'KeyQ'];
   let greenA = 0;
   for (let i = 0; i < 1500; i++) {
@@ -168,7 +217,37 @@ const check = (ok, msg) => { console.log((ok ? 'ok   ' : 'FAIL ') + msg); if (!o
   for (const m of room.members) m.subs.forEach(f => f({ peers: [], joined: [], left: [], updated: [] }));
   const before = a.frames; now += 7000; await step([a], 30);
   check(/Sigues jugando solo/.test(a.$('toast').textContent) && a.frames > before, 'host keeps playing when the guest leaves');
-  check(!!s.$('netAvail').textContent, 'without the room, online play says it is unavailable');
+  check(!!s.$('netAvail').textContent, 'without the room or WebRTC, online play says it is unavailable');
+
+  /* GitHub Pages path: PeerJS link, invite link, automatic start */
+  const h = makePage('pages-host', false, { peer: true, top: true });
+  await wait(1500);
+  check(!h.$('hostBtn').disabled, 'PeerJS transport ready outside claude.ai');
+  h.loadRom(); await wait(300);
+  h.click('hostBtn'); await wait(100);
+  const code2 = h.$('roomCode').textContent;
+  h.$('copyCode').ls.click[0]({}); await wait(20);
+  check(h.copied === 'https://amnhesia.github.io/snes-emu-wasm/?sala=' + code2, 'copy gives an invite link: ' + h.copied);
+  const gst = makePage('pages-guest', false, { peer: true, top: true, search: '?sala=' + code2 });
+  await wait(1500);
+  check(!gst.$('netRoom').hidden && gst.$('roomCode').textContent === code2, 'the invite link joins the room by itself');
+  await step([h, gst], 20);
+  check(/Carga tu copia de «test»/.test(gst.$('netStatus').textContent), 'guest is told which game to load: ' + gst.$('netStatus').textContent);
+  gst.loadRom(); await wait(300);
+  for (let i = 0; i < 200 && !/En línea/.test(gst.$('netBadge').textContent); i++) { await step([h, gst], 1); await wait(10); }
+  check(/En línea · J2/.test(gst.$('netBadge').textContent), 'the game started by itself for both');
+  h.published = []; gst.published = [];
+  for (let i = 0; i < 900; i++) {
+    for (const p of [h, gst]) if (rnd() < 0.08) p.key(rnd() < 0.5 ? 'keydown' : 'keyup', keys[Math.floor(rnd() * keys.length)]);
+    await step([h, gst], 1);
+  }
+  const ph = new Map(h.published.map(c => [c[0], c[1]])), pg = new Map(gst.published.map(c => [c[0], c[1]]));
+  let same2 = 0, diff2 = 0;
+  for (const [f, x] of ph) if (pg.has(f)) (pg.get(f) === x ? same2++ : diff2++);
+  check(same2 >= 5 && diff2 === 0, `over PeerJS, RAM checksums match at ${same2} checkpoints, ${diff2} differ`);
+  const bad = makePage('pages-bad', false, { peer: true, top: true, search: '?sala=ZZZZZ' });
+  await wait(1500);
+  check(/No encontré esa sala/.test(bad.$('netAvail').textContent + bad.$('netStatus').textContent), 'a wrong code says the room was not found');
   console.log(fail ? `${fail} check(s) failed` : 'all checks passed');
   process.exit(fail ? 1 : 0);
 })();
