@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Emulador SNES</title>
+<meta name="claude:search" content="Un emulador de Super Nintendo que corre en el navegador con WebAssembly. Cargas tu propio archivo de juego desde tu equipo y juegas con teclado, mando o botones táctiles, solo, con dos jugadores en el mismo equipo o en línea con un amigo mediante un código de sala. Tiene estados de guardado con miniaturas, una biblioteca de juegos recientes y controles que se pueden cambiar. Parece una consola gris con una pantalla grande y un panel lateral con pestañas.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700&family=Silkscreen&display=swap">
+<style>
+:root{color-scheme:light dark;
+  --bg:light-dark(#dcd9e2,#17151c);--shell:light-dark(#f1eff4,#24212b);--panel:light-dark(#fff,#2d2a35);
+  --ink:light-dark(#1d1b24,#eeecf3);--muted:light-dark(#5d5a69,#aaa6b6);--line:light-dark(#c9c5d2,#3e3a48);
+  --acc:light-dark(#5b2a86,#c9a8f0);--acc-ink:light-dark(#fff,#1b1424);--soft:light-dark(#ece4f5,#352c45);
+  --ok:light-dark(#1d7a3e,#6fd394);--bad:light-dark(#b3192b,#ff8a95);
+  --red:#d2283c;--yel:#e7b416;--grn:#2c9a4f;--blu:#2f5fc9}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Rubik,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:Silkscreen,Rubik,monospace;font-weight:400;line-height:1.05;margin:0}
+h1{font-size:clamp(26px,4vw,38px)}
+h2{font-size:20px;margin-bottom:10px}
+h3{font-size:15px;margin:16px 0 8px}
+p{margin:0 0 10px}
+a{color:var(--acc)}
+.wrap{max-width:1240px;margin:0 auto;padding:14px 16px 24px}
+header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;padding-bottom:14px}
+header .logo{display:flex;align-items:center;gap:12px}
+.dots{display:grid;grid-template-columns:repeat(2,12px);gap:4px}
+.dots i{width:12px;height:12px;border-radius:50%;display:block}
+header small{display:block;color:var(--muted);font-size:14px;margin-top:4px}
+button,select,input[type=text]{font:inherit;font-size:16px;min-height:44px;padding:8px 14px;border-radius:10px;border:1px solid var(--line);
+  background:var(--panel);color:var(--ink)}
+button{cursor:pointer}
+input[type=text]{width:100%}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+button:disabled{opacity:.45;cursor:default}
+.primary{background:var(--acc);color:var(--acc-ink);border-color:transparent;font-weight:500}
+.ghost{background:transparent}
+.main{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:18px;align-items:start}
+@media(max-width:980px){.main{grid-template-columns:minmax(0,1fr)}}
+.console{background:var(--shell);border-radius:26px;padding:clamp(10px,2vw,22px);border:1px solid var(--line);box-shadow:0 18px 40px -26px rgb(0 0 0/.5)}
+.bezel{background:#34313d;border-radius:16px;padding:clamp(8px,1.4vw,16px)}
+.screen{position:relative;width:100%;aspect-ratio:4/3;background:#09080d;border-radius:6px;overflow:hidden}
+canvas{width:100%;height:100%;display:block;image-rendering:pixelated;image-rendering:crisp-edges}
+.screen:fullscreen{aspect-ratio:auto;border-radius:0;background:#000;display:grid;place-items:center}
+.screen:fullscreen canvas{width:auto;height:100%;max-width:100%;aspect-ratio:4/3}
+.drop{position:absolute;inset:0;display:grid;place-items:center;text-align:center;color:#ebe7f6;padding:22px;
+  background:radial-gradient(circle at 50% 38%,#3a2752,#09080d 72%)}
+.drop.hide{display:none}
+.drop.over{background:radial-gradient(circle at 50% 38%,#6a37a0,#09080d 78%)}
+.drop b{font-family:Silkscreen,monospace;font-weight:400;font-size:clamp(20px,3.2vw,32px);display:block;margin-bottom:8px}
+.drop p{color:#c3bdd9}
+.toast{position:absolute;top:10px;left:50%;transform:translateX(-50%);font-size:14px;color:#fff;background:rgb(0 0 0/.7);padding:6px 14px;border-radius:999px;opacity:0;transition:opacity .2s;pointer-events:none;white-space:nowrap;max-width:94%;overflow:hidden;text-overflow:ellipsis}
+.toast.on{opacity:1}
+.netbadge{position:absolute;bottom:10px;right:10px;font-size:13px;color:#fff;background:rgb(91 42 134/.85);padding:4px 10px;border-radius:999px;display:none}
+.netbadge.on{display:block}
+.netbadge.warn{background:rgb(179 25 43/.9)}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:14px}
+.bar .sp{flex:1}
+.led{width:10px;height:10px;border-radius:50%;background:#8a8696;display:inline-block;margin-inline-end:8px}
+.led.on{background:var(--red);box-shadow:0 0 8px var(--red)}
+.now{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
+label.vol{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--muted)}
+input[type=range]{width:100px;accent-color:var(--acc)}
+.side{background:var(--shell);border:1px solid var(--line);border-radius:22px;overflow:hidden}
+.tabs{display:flex;border-bottom:1px solid var(--line);overflow-x:auto}
+.tabs button{flex:1 0 auto;min-height:48px;border:0;border-radius:0;background:transparent;color:var(--muted);font-weight:500;padding:8px 12px;border-bottom:3px solid transparent}
+.tabs button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--acc)}
+[role=tabpanel]{padding:16px 18px 20px}
+[role=tabpanel][hidden],[hidden]{display:none!important}
+.slots{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.slot{border:1px solid var(--line);border-radius:12px;background:var(--panel);padding:8px;display:grid;gap:6px}
+.slot.sel{border-color:var(--acc);box-shadow:0 0 0 2px var(--acc)}
+.slot .th{aspect-ratio:8/7;background:#09080d;border-radius:6px;display:grid;place-items:center;color:#8a8696;font-size:13px;overflow:hidden}
+.slot .th img{width:100%;height:100%;object-fit:cover;image-rendering:pixelated}
+.slot .row{display:flex;gap:6px}
+.slot .row button{flex:1;padding:4px 6px;min-height:40px;font-size:14px}
+.slot small{color:var(--muted);font-size:13px}
+.list{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.list li{display:flex;gap:8px;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:6px 6px 6px 12px}
+.list li span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.list li small{display:block;color:var(--muted);font-size:13px}
+.list li button{min-height:40px;padding:4px 12px;font-size:14px}
+.empty{color:var(--muted);font-size:14px}
+.seg{display:flex;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:4px;gap:4px;margin-bottom:14px}
+.seg button{flex:1;border:0;min-height:40px;background:transparent}
+.seg button[aria-pressed=true]{background:var(--acc);color:var(--acc-ink)}
+.players{display:grid;gap:10px}
+.player{display:flex;gap:12px;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.player .n{font-family:Silkscreen,monospace;font-size:18px;width:34px;height:34px;border-radius:8px;display:grid;place-items:center;color:#fff;flex:none}
+.player .n.p1{background:var(--red)}.player .n.p2{background:var(--blu)}
+.player div{flex:1}
+.player small{display:block;color:var(--muted);font-size:13px}
+.code{font-family:Silkscreen,monospace;font-size:34px;letter-spacing:.12em;background:var(--soft);border-radius:12px;padding:10px 14px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.code button{font-family:Rubik,sans-serif;letter-spacing:0;font-size:14px;min-height:40px}
+.field{display:grid;gap:4px;margin-bottom:10px}
+.field label{font-size:14px;color:var(--muted)}
+.inline{display:flex;gap:8px;flex-wrap:wrap}
+.inline input{flex:1}
+.or{display:flex;align-items:center;gap:10px;color:var(--muted);font-size:14px;margin:14px 0}
+.or::before,.or::after{content:"";flex:1;height:1px;background:var(--line)}
+.ok{color:var(--ok)}.bad{color:var(--bad)}
+.note{font-size:14px;color:var(--muted)}
+.binds{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 10px}
+@media(max-width:400px){.binds{grid-template-columns:minmax(0,1fr)}}
+.bind{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:15px}
+.bind button{min-width:96px;min-height:40px;padding:4px 8px;font-size:14px}
+.bind button.wait{background:var(--acc);color:var(--acc-ink)}
+.dot{display:inline-block;width:12px;height:12px;border-radius:50%;vertical-align:-1px;margin-inline-end:6px}
+kbd{font:500 13px/1 Rubik,sans-serif;background:var(--panel);border:1px solid var(--line);border-bottom-width:3px;border-radius:6px;padding:3px 6px;white-space:nowrap}
+.touch{display:none;margin-top:14px;user-select:none;-webkit-user-select:none;touch-action:none;grid-template-columns:auto 1fr auto;align-items:center;gap:10px}
+@media(pointer:coarse){.touch{display:grid}}
+.dpad,.abxy{display:grid;grid-template-columns:repeat(3,52px);grid-template-rows:repeat(3,52px)}
+.touch button{padding:0;min-height:0;border-radius:12px;background:#34313d;color:#fff;border:0;font-weight:700}
+.dpad .u{grid-area:1/2}.dpad .l{grid-area:2/1}.dpad .r{grid-area:2/3}.dpad .d{grid-area:3/2}
+.abxy button{border-radius:50%}
+.abxy .x{grid-area:1/2;background:var(--blu)}.abxy .y{grid-area:2/1;background:var(--grn)}.abxy .a{grid-area:2/3;background:var(--red)}.abxy .b{grid-area:3/2;background:var(--yel);color:#222}
+.mid{display:flex;flex-direction:column;gap:10px;align-items:center}
+.mid div{display:flex;gap:10px}.mid button{height:36px;width:72px;font-size:13px}
+.touch .on{filter:brightness(1.5)}
+details summary{cursor:pointer;min-height:44px;display:flex;align-items:center}
+pre{overflow-x:auto;font-size:12px;background:var(--panel);padding:12px;border-radius:10px;max-height:280px}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="logo">
+      <div class="dots" aria-hidden="true"><i style="background:var(--blu)"></i><i style="background:var(--red)"></i><i style="background:var(--grn)"></i><i style="background:var(--yel)"></i></div>
+      <div><h1>Emulador SNES</h1><small>Snes9x en WebAssembly. Tus juegos no salen de tu navegador.</small></div>
+    </div>
+    <button class="primary" id="loadBtn">Cargar ROM</button>
+    <input type="file" id="file" accept=".sfc,.smc,.swc,.fig,.bin" hidden>
+  </header>
+
+  <div class="main">
+    <section class="console" aria-label="Consola">
+      <div class="bezel">
+        <div class="screen" id="screen">
+          <canvas id="cv" width="256" height="224" aria-label="Pantalla del juego"></canvas>
+          <div class="drop" id="drop">
+            <div>
+              <b>Inserta un cartucho</b>
+              <p>Arrastra aquí tu archivo .sfc o .smc, o elígelo desde tu equipo.</p>
+              <button class="primary" id="pickBtn">Elegir archivo</button>
+              <p class="note" id="coreNote" style="margin-top:14px;color:#c3bdd9">Preparando el emulador…</p>
+            </div>
+          </div>
+          <div class="toast" id="toast" role="status"></div>
+          <div class="netbadge" id="netBadge"></div>
+        </div>
+      </div>
+      <div class="bar">
+        <span class="now"><span class="led" id="led"></span><span id="gameName">Sin juego</span></span>
+        <span class="sp"></span>
+        <button id="pauseBtn" disabled>Pausa</button>
+        <button id="resetBtn" disabled>Reiniciar</button>
+        <label class="vol">Volumen <input type="range" id="vol" min="0" max="100" value="70"></label>
+        <button id="fsBtn">Pantalla completa</button>
+      </div>
+      <div class="touch" id="touch" aria-hidden="true">
+        <div class="dpad"><button class="u" data-b="4">▲</button><button class="l" data-b="6">◀</button><button class="r" data-b="7">▶</button><button class="d" data-b="5">▼</button></div>
+        <div class="mid"><div><button data-b="10">L</button><button data-b="11">R</button></div><div><button data-b="2">Select</button><button data-b="3">Start</button></div></div>
+        <div class="abxy"><button class="x" data-b="9">X</button><button class="y" data-b="1">Y</button><button class="a" data-b="8">A</button><button class="b" data-b="0">B</button></div>
+      </div>
+    </section>
+
+    <aside class="side">
+      <div class="tabs" role="tablist" aria-label="Paneles">
+        <button role="tab" id="t-game" aria-controls="p-game" aria-selected="true">Juego</button>
+        <button role="tab" id="t-multi" aria-controls="p-multi" aria-selected="false" tabindex="-1">Multijugador</button>
+        <button role="tab" id="t-ctrl" aria-controls="p-ctrl" aria-selected="false" tabindex="-1">Controles</button>
+        <button role="tab" id="t-info" aria-controls="p-info" aria-selected="false" tabindex="-1">Info</button>
+      </div>
+
+      <section role="tabpanel" id="p-game" aria-labelledby="t-game">
+        <h2>Estados guardados</h2>
+        <div class="slots" id="slots"></div>
+        <p class="note" style="margin-top:10px">Los juegos con pila guardan solos cada pocos segundos.</p>
+        <h2 style="margin-top:18px">Biblioteca</h2>
+        <ul class="list" id="library"></ul>
+        <p class="note" style="margin-top:8px">Los juegos que abres quedan guardados solo en este navegador para volver a abrirlos con un toque.</p>
+      </section>
+
+      <section role="tabpanel" id="p-multi" aria-labelledby="t-multi" hidden>
+        <div class="seg" role="group" aria-label="Modo">
+          <button id="m-local" aria-pressed="true">En este equipo</button>
+          <button id="m-online" aria-pressed="false">En línea</button>
+        </div>
+        <div id="multiLocal">
+          <div class="players" id="localPlayers"></div>
+          <p class="note" style="margin-top:12px">El jugador 2 usa su propio grupo de teclas (pestaña Controles) o el segundo mando que conectes.</p>
+        </div>
+        <div id="multiOnline" hidden>
+          <div id="netIdle">
+            <div class="field"><label for="netName">Tu nombre</label><input type="text" id="netName" maxlength="20" autocomplete="nickname"></div>
+            <button class="primary" id="hostBtn" style="width:100%">Crear sala</button>
+            <div class="or">o únete con un código</div>
+            <div class="inline"><input type="text" id="joinCode" maxlength="6" placeholder="Código" aria-label="Código de sala" autocapitalize="characters"><button id="joinBtn">Unirme</button></div>
+          </div>
+          <div id="netRoom" hidden>
+            <div class="code"><span id="roomCode"></span><button id="copyCode">Copiar enlace</button></div>
+            <div class="players" id="netPlayers" style="margin-top:12px"></div>
+            <div class="field" id="delayField" style="margin-top:12px">
+              <label for="delay">Retardo de entrada (más alto aguanta mejor una conexión lenta)</label>
+              <select id="delay"><option value="3">3 cuadros</option><option value="4">4 cuadros</option><option value="5" selected>5 cuadros</option><option value="6">6 cuadros</option><option value="8">8 cuadros</option><option value="10">10 cuadros</option></select>
+            </div>
+            <p id="netStatus" class="note"></p>
+            <label class="check" style="display:flex;gap:8px;align-items:center;margin:4px 0 10px"><input type="checkbox" id="autoStart" checked> Empezar solo cuando los dos tengan el mismo juego</label>
+            <div class="inline"><button class="primary" id="startNet" disabled>Empezar partida</button><button id="leaveNet">Salir de la sala</button></div>
+          </div>
+          <p class="note" id="netAvail" style="margin-top:14px"></p>
+          <details><summary>Cómo funciona</summary>
+            <p class="note">Crea la sala y pásale el enlace a tu amigo: al abrirlo entra solo a tu sala. Cada jugador carga su propia copia de la misma ROM; nunca se envía el juego, solo los botones que pulsa cada uno. En cuanto los dos tienen el mismo juego, la partida empieza sola. Quien crea la sala es el jugador 1. La partida empieza desde cero, sin la partida de la pila, y los estados guardados se desactivan mientras juegan en línea.</p>
+            <p class="note" id="netHow"></p>
+          </details>
+        </div>
+      </section>
+
+      <section role="tabpanel" id="p-ctrl" aria-labelledby="t-ctrl" hidden>
+        <div class="seg" role="group" aria-label="Jugador">
+          <button id="c-p1" aria-pressed="true">Jugador 1</button>
+          <button id="c-p2" aria-pressed="false">Jugador 2</button>
+        </div>
+        <div class="binds" id="binds"></div>
+        <div class="inline" style="margin-top:12px"><button id="resetBinds" class="ghost">Restaurar teclas</button></div>
+        <h3>Atajos</h3>
+        <p class="note"><kbd>P</kbd> pausa · <kbd>Tab</kbd> mantener para ir rápido · <kbd>F2</kbd> guardar estado · <kbd>F4</kbd> cargar estado · <kbd>1</kbd>–<kbd>4</kbd> ranura · <kbd>F8</kbd> pantalla completa</p>
+        <h3>Mandos</h3>
+        <p class="note">Cualquier mando estándar funciona sin configurar: el primero es el jugador 1 y el segundo el jugador 2. Botón derecho = A, abajo = B, arriba = X, izquierdo = Y.</p>
+        <p class="note" id="padList"></p>
+      </section>
+
+      <section role="tabpanel" id="p-info" aria-labelledby="t-info" hidden>
+        <h2>Créditos y licencia</h2>
+        <p>El núcleo es <a href="https://github.com/libretro/snes9x">Snes9x</a> (versión libretro), © 1996–2023 Gary Henderson, Jerremy Koot y el equipo de Snes9x. Se distribuye gratis para uso no comercial bajo su propia licencia.</p>
+        <details><summary>Leer la licencia de Snes9x</summary><pre id="lic">Cargando…</pre></details>
+        <p>El juego en línea fuera de claude.ai usa <a href="https://peerjs.com">PeerJS</a> (licencia MIT, texto en <a href="peerjs-LICENSE.txt">peerjs-LICENSE.txt</a>) y su servidor público gratuito para que los dos navegadores se encuentren.</p>
+        <p class="note">No incluye juegos. Usa solo copias de juegos que te pertenezcan. Acepta .sfc, .smc, .swc y .fig sin comprimir. Si el navegador no permite WebAssembly, se usa una versión en JavaScript más lenta.</p>
+        <p class="note" id="engine"></p>
+      </section>
+    </aside>
+  </div>
+</div>
+<script src="app.js"></script>
+</body>
+</html>
