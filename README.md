@@ -1,28 +1,43 @@
-# Emulador SNES en el navegador
+# Arcade Retro: emuladores en el navegador
 
-Emulador de Super Nintendo que corre en el navegador. El núcleo es
-[Snes9x (versión libretro)](https://github.com/libretro/snes9x) compilado a
-WebAssembly con Emscripten; encima hay una página propia con pantalla, sonido,
-teclado configurable, mandos (Gamepad API), botones táctiles, cuatro ranuras de
-estado con miniatura, biblioteca de juegos recientes, guardado automático de la
-SRAM en IndexedDB y multijugador: dos jugadores en el mismo equipo o en línea.
+Cinco consolas clásicas que corren en el navegador, con un menú de inicio
+estilo arcade para elegir consola. Cada una usa un emulador libre de
+[libretro](https://github.com/libretro), tomado de su repositorio en GitHub en
+un commit fijo y compilado a WebAssembly con Emscripten, sin cambios en su
+código:
 
-No incluye juegos. Cada persona carga sus propios archivos `.sfc` / `.smc`
-desde su equipo, y el archivo nunca sale del navegador.
+| Consola | Emulador | Repositorio | Licencia | Archivos |
+| --- | --- | --- | --- | --- |
+| Super Nintendo | Snes9x | [libretro/snes9x](https://github.com/libretro/snes9x) | No comercial | .sfc .smc .swc .fig |
+| NES | FCEUmm | [libretro/libretro-fceumm](https://github.com/libretro/libretro-fceumm) | GPL v2 | .nes .unf |
+| Game Boy y Color | Gambatte | [libretro/Gambatte-libretro](https://github.com/libretro/Gambatte-libretro) | GPL v2 | .gb .gbc |
+| Game Boy Advance | VBA-Next | [libretro/vba-next](https://github.com/libretro/vba-next) | GPL v2 | .gba |
+| Mega Drive, Master System, Game Gear | Genesis Plus GX | [libretro/Genesis-Plus-GX](https://github.com/libretro/Genesis-Plus-GX) | No comercial | .md .gen .smd .bin .sms .gg .sg |
+
+Encima hay una página propia con pantalla, sonido, teclado configurable, mandos
+(Gamepad API), botones táctiles, cuatro ranuras de estado con miniatura,
+biblioteca de juegos recientes, guardado automático de la batería en IndexedDB
+y multijugador: dos jugadores en el mismo equipo o en línea. Si sueltas una ROM
+en el menú, la página reconoce la consola por la extensión o por la cabecera
+del cartucho.
+
+No incluye juegos. Cada persona carga sus propias ROM desde su equipo, y el
+archivo nunca sale del navegador.
 
 ## Estructura
 
 | Ruta | Qué es |
 | --- | --- |
-| `src/glue.c` | Frontend libretro mínimo en C que expone `emu_*` a JavaScript |
-| `web/index.html`, `web/app.js` | La página: video en canvas, audio con Web Audio, controles, guardados, multijugador |
-| `web/snes9x.js`, `web/snes9x.wasm` | Núcleo compilado (WebAssembly) |
-| `web/snes9x-asmjs.js` | Mismo núcleo en JavaScript puro, por si el navegador bloquea WebAssembly |
+| `src/glue.c` | Frontend libretro mínimo en C que expone `emu_*` a JavaScript (el mismo para todas las consolas) |
+| `web/index.html`, `web/app.js` | La página: menú de inicio, video en canvas, audio con Web Audio, controles, guardados, multijugador |
+| `web/cores/<id>.js`, `.wasm` | Cada emulador compilado a WebAssembly (`snes`, `nes`, `gb`, `gba`, `md`); se cargan solo cuando eliges esa consola |
+| `web/cores/<id>-asmjs.js` | El mismo emulador en JavaScript puro, por si el navegador bloquea WebAssembly |
+| `web/licenses/<id>.txt` | Licencia de cada emulador |
 | `web/peerjs.min.js` | [PeerJS](https://peerjs.com) 1.5.5 (MIT), para el juego en línea fuera de claude.ai |
 | `deploy-pages.sh` | Copia `web/` a la rama `gh-pages` para GitHub Pages |
-| `build.sh` | Descarga Snes9x en un commit fijo y compila todo |
-| `tools/make_test_rom.py` | Genera una ROM de prueba propia (pantalla roja, verde al pulsar un botón del mando 1 o 2) |
-| `tests/` | Pruebas en Node del núcleo, de la página y de dos páginas jugando en línea |
+| `build.sh` | Descarga cada emulador en su commit fijo y compila todo |
+| `tools/make_test_rom.py`, `tools/make_test_roms.py` | Generan ROM de prueba propias para cada consola (un color que cambia al pulsar un botón) |
+| `tests/` | Pruebas en Node de cada núcleo, de la página y de dos páginas jugando en línea |
 
 ## Compilar
 
@@ -31,7 +46,8 @@ Requiere git, make y [emsdk](https://emscripten.org/docs/getting_started/downloa
 ```bash
 git clone https://github.com/emscripten-core/emsdk.git
 ./emsdk/emsdk install latest && ./emsdk/emsdk activate latest
-EMSDK=$PWD/emsdk bash build.sh
+EMSDK=$PWD/emsdk bash build.sh            # las cinco consolas
+EMSDK=$PWD/emsdk bash build.sh nes gb     # solo algunas
 ```
 
 El resultado queda en `web/`. Para probarlo sirve la carpeta con cualquier
@@ -44,14 +60,22 @@ python3 -m http.server -d web 8080
 ## Probar
 
 ```bash
-python3 tools/make_test_rom.py /tmp/test.sfc
-node tests/node_test.cjs web/snes9x.js /tmp/test.sfc
-node tests/page_test.cjs web /tmp/test.sfc
+mkdir -p /tmp/roms
+python3 tools/make_test_rom.py /tmp/roms/test.sfc
+python3 tools/make_test_roms.py /tmp/roms          # test.nes, test.gb, test.gba, test.md
+for c in snes:sfc nes:nes gb:gb gba:gba md:md; do
+  node tests/node_test.cjs web/cores/${c%%:*}.js /tmp/roms/test.${c##*:}
+done
+node tests/page_test.cjs web /tmp/roms
 ```
 
 ## Controles
 
 Las teclas se cambian en la pestaña Controles y quedan guardadas en el navegador.
+
+Los botones se nombran como en el mando de SNES; cada consola usa los que tiene.
+En Mega Drive, A / B / C son Y / B / A del SNES (teclas A / Z / X), y X / Y / Z
+son L / X / R.
 
 | SNES | Jugador 1 | Jugador 2 | Mando |
 | --- | --- | --- | --- |
@@ -60,7 +84,10 @@ Las teclas se cambian en la pestaña Controles y quedan guardadas en el navegado
 | L / R | Q / W | R / Y | Gatillos |
 | Start / Select | Enter / Shift derecho | U / I | Start / Select |
 
-El primer mando conectado es el jugador 1 y el segundo, el jugador 2.
+El primer mando conectado es el jugador 1 y el segundo, el jugador 2. En el
+menú de inicio, la cruceta del mando y las flechas mueven entre consolas y A o
+Enter elige. Game Boy y Game Boy Advance tienen un solo mando: en línea, el
+jugador 1 controla el juego y el otro ve la misma partida.
 
 Atajos: P pausa, Tab (mantener) avance rápido, F2 guardar estado, F4 cargar
 estado, 1–4 elegir ranura, F8 pantalla completa.
@@ -113,7 +140,9 @@ funciona si el repositorio es público.
 
 ## Licencia
 
-Snes9x tiene su propia licencia (gratis para uso no comercial); el texto
-completo está en `web/snes9x-LICENSE.txt` y se aplica a los archivos
-compilados `web/snes9x*`. Respeta esa licencia si distribuyes este proyecto.
-PeerJS es MIT; su licencia está en `web/peerjs-LICENSE.txt`.
+Cada emulador conserva su licencia, cuyo texto completo está en
+`web/licenses/`: Snes9x y Genesis Plus GX son gratis solo para uso no
+comercial; FCEUmm, Gambatte y VBA-Next son GPL v2 (su código fuente está en los
+repositorios enlazados arriba, en el commit que fija `build.sh`). Respeta esas
+licencias si distribuyes este proyecto. PeerJS es MIT; su licencia está en
+`web/peerjs-LICENSE.txt`.

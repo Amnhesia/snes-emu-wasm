@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Emulador SNES</title>
-<meta name="claude:search" content="Un emulador de Super Nintendo que corre en el navegador con WebAssembly. Cargas tu propio archivo de juego desde tu equipo y juegas con teclado, mando o botones táctiles, solo, con dos jugadores en el mismo equipo o en línea con un amigo mediante un código de sala. Tiene estados de guardado con miniaturas, una biblioteca de juegos recientes y controles que se pueden cambiar. Parece una consola gris con una pantalla grande y un panel lateral con pestañas.">
+<title>Arcade Retro</title>
+<meta name="claude:search" content="Arcade Retro: emuladores de consolas clásicas que corren en el navegador con WebAssembly. Un menú de inicio estilo arcade con cielo de estrellas, sol retro y cuadrícula de neón para elegir entre Super Nintendo, NES, Game Boy y Game Boy Color, Game Boy Advance y Mega Drive o Master System. Cada consola usa un emulador libre de libretro (Snes9x, FCEUmm, Gambatte, VBA-Next, Genesis Plus GX). Cargas tu propio archivo de juego y se reconoce la consola sola. Se juega con teclado, mando o botones táctiles, solo, con dos jugadores en el mismo equipo o en línea con un amigo. Tiene estados de guardado, biblioteca de juegos recientes y controles que se pueden cambiar.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700&family=Silkscreen&display=swap">
 <style>
@@ -41,10 +41,10 @@ button:disabled{opacity:.45;cursor:default}
 @media(max-width:980px){.main{grid-template-columns:minmax(0,1fr)}}
 .console{background:var(--shell);border-radius:26px;padding:clamp(10px,2vw,22px);border:1px solid var(--line);box-shadow:0 18px 40px -26px rgb(0 0 0/.5)}
 .bezel{background:#34313d;border-radius:16px;padding:clamp(8px,1.4vw,16px)}
-.screen{position:relative;width:100%;aspect-ratio:4/3;background:#09080d;border-radius:6px;overflow:hidden}
+.screen{position:relative;width:100%;aspect-ratio:var(--ar,4/3);max-height:78vh;margin:0 auto;background:#09080d;border-radius:6px;overflow:hidden}
 canvas{width:100%;height:100%;display:block;image-rendering:pixelated;image-rendering:crisp-edges}
 .screen:fullscreen{aspect-ratio:auto;border-radius:0;background:#000;display:grid;place-items:center}
-.screen:fullscreen canvas{width:auto;height:100%;max-width:100%;aspect-ratio:4/3}
+.screen:fullscreen{max-height:none}.screen:fullscreen canvas{width:auto;height:100%;max-width:100%;aspect-ratio:var(--ar,4/3)}
 .drop{position:absolute;inset:0;display:grid;place-items:center;text-align:center;color:#ebe7f6;padding:22px;
   background:radial-gradient(circle at 50% 38%,#3a2752,#09080d 72%)}
 .drop.hide{display:none}
@@ -121,20 +121,146 @@ kbd{font:500 13px/1 Rubik,sans-serif;background:var(--panel);border:1px solid va
 .touch .on{filter:brightness(1.5)}
 details summary{cursor:pointer;min-height:44px;display:flex;align-items:center}
 pre{overflow-x:auto;font-size:12px;background:var(--panel);padding:12px;border-radius:10px;max-height:280px}
-@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+
+
+/* play view extras */
+.back{min-height:44px;padding:8px 12px;font-weight:500}
+.sysart{width:64px;flex:none;display:block}
+.sysart svg{width:100%;display:block;filter:drop-shadow(0 4px 6px rgb(0 0 0/.25))}
+.console{border-top:5px solid var(--sys,#9b7bea)}
+.badge{flex:none;font:11px/1 Silkscreen,monospace;padding:5px 7px;border-radius:6px;background:var(--c);color:#111;white-space:nowrap}
+.list li .badge{align-self:center}
+#credits li{align-items:flex-start;padding:10px 12px}
+#credits li span{white-space:normal}
+.touch button[hidden]{display:none}
+
+/* ---------- home: the arcade menu ---------- */
+#home{--neon:#ff4fd8;--cyan:#5ff4ff}
+.hero{position:relative;overflow:hidden;isolation:isolate;color:#f6f0ff;min-height:min(84vh,680px);display:flex;flex-direction:column;padding-bottom:min(30vh,230px);
+  background:linear-gradient(180deg,#05030c 0%,#160830 40%,#43105a 63%,#0a0516 63.2%,#0a0516 100%)}
+.stars{position:absolute;inset:0 0 37% 0;z-index:-3;opacity:.9;
+  background:radial-gradient(1.5px 1.5px at 8% 14%,#fff 60%,transparent 61%),radial-gradient(1px 1px at 18% 42%,#fff 60%,transparent 61%),
+  radial-gradient(1.5px 1.5px at 27% 22%,#ffe6ff 60%,transparent 61%),radial-gradient(1px 1px at 36% 8%,#fff 60%,transparent 61%),
+  radial-gradient(2px 2px at 44% 30%,#bff 60%,transparent 61%),radial-gradient(1px 1px at 53% 12%,#fff 60%,transparent 61%),
+  radial-gradient(1.5px 1.5px at 61% 46%,#fff 60%,transparent 61%),radial-gradient(1px 1px at 69% 20%,#ffd 60%,transparent 61%),
+  radial-gradient(2px 2px at 78% 10%,#fff 60%,transparent 61%),radial-gradient(1px 1px at 86% 34%,#fff 60%,transparent 61%),
+  radial-gradient(1.5px 1.5px at 93% 16%,#ffe6ff 60%,transparent 61%),radial-gradient(1px 1px at 4% 52%,#fff 60%,transparent 61%),
+  radial-gradient(1px 1px at 73% 55%,#fff 60%,transparent 61%),radial-gradient(1px 1px at 33% 58%,#cff 60%,transparent 61%);
+  animation:twinkle 3.2s ease-in-out infinite alternate}
+.stars.b{transform:translate(3%,6%) scale(1.1);animation-delay:-1.6s;opacity:.6}
+@keyframes twinkle{from{opacity:.35}to{opacity:1}}
+.sun{position:absolute;left:50%;bottom:37%;width:min(40vw,320px);aspect-ratio:1;transform:translate(-50%,50%);z-index:-2;border-radius:50%;
+  background:linear-gradient(#ffe66b 8%,#ff9f45 42%,#ff3d8b 78%);box-shadow:0 0 90px 10px rgb(255 61 139/.45);
+  -webkit-mask:linear-gradient(#000 52%,transparent 52%,transparent 56%,#000 56%,#000 62%,transparent 62%,transparent 67%,#000 67%,#000 72%,transparent 72%,transparent 78%,#000 78%,#000 82%,transparent 82%,transparent 89%,#000 89%) top/100% 100%;
+          mask:linear-gradient(#000 52%,transparent 52%,transparent 56%,#000 56%,#000 62%,transparent 62%,transparent 67%,#000 67%,#000 72%,transparent 72%,transparent 78%,#000 78%,#000 82%,transparent 82%,transparent 89%,#000 89%) top/100% 100%}
+.floor{position:absolute;left:-60%;right:-60%;top:63%;bottom:-10%;z-index:-1;perspective:260px;overflow:hidden;background:linear-gradient(#2a0838,#0a0516 70%)}
+.floor::before{content:"";position:absolute;inset:0;transform-origin:50% 0;transform:rotateX(62deg);
+  background-image:linear-gradient(var(--neon) 2px,transparent 2px),linear-gradient(90deg,var(--neon) 2px,transparent 2px);
+  background-size:64px 64px;animation:run 1s linear infinite;filter:drop-shadow(0 0 4px var(--neon));
+  -webkit-mask:linear-gradient(transparent,#000 22%);mask:linear-gradient(transparent,#000 22%)}
+@keyframes run{to{background-position:0 64px}}
+.hero::after{content:"";position:absolute;inset:0;pointer-events:none;background:repeating-linear-gradient(rgb(0 0 0/.22) 0 1px,transparent 1px 3px)}
+.hud{display:flex;justify-content:space-between;gap:12px;padding:16px clamp(16px,4vw,40px);font:14px/1 Silkscreen,monospace;letter-spacing:.06em;color:#d9cfff}
+.hud b{font-weight:400;color:#ff5d7a}.hud i{font-style:normal;color:var(--cyan)}
+.hero-in{position:relative;text-align:center;padding:2vh 18px 0;display:grid;justify-items:center;gap:14px}
+.kicker{font:13px/1.2 Silkscreen,monospace;letter-spacing:.2em;color:var(--cyan);text-shadow:0 0 10px var(--cyan);margin:0}
+.title{font-family:Silkscreen,monospace;font-size:clamp(54px,12vw,132px);line-height:.88;letter-spacing:.02em;margin:0;
+  background:linear-gradient(#fffbd1 10%,#ffd23f 38%,#ff6b6b 62%,#ff3fb4 80%,#b14dff);-webkit-background-clip:text;background-clip:text;color:transparent;
+  filter:drop-shadow(0 0 14px rgb(255 63 180/.55)) drop-shadow(0 5px 0 #2a0b46)}
+.sub{max-width:560px;color:#f1ecff;margin:0;font-size:17px;text-shadow:0 1px 2px #000,0 0 14px #0a0516,0 0 4px #0a0516}
+.start{margin-top:10px;font:18px/1 Silkscreen,monospace;letter-spacing:.12em;color:#0a0516;background:var(--cyan);border:0;border-radius:12px;
+  padding:16px 26px;box-shadow:0 0 0 3px #0a0516,0 0 0 5px var(--cyan),0 0 26px 4px rgb(95 244 255/.55)}
+.start span{animation:blink 1.1s steps(2,start) infinite}
+@keyframes blink{to{visibility:hidden}}
+.start:focus-visible{outline:3px solid #fff;outline-offset:6px}
+.pick{max-width:1240px;margin:0 auto;padding:28px 16px 40px}
+.pick h2{font-size:24px;margin:8px 0 6px}
+.lead{color:var(--muted);margin-bottom:16px}
+.cards{list-style:none;margin:0 0 26px;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(212px,1fr));gap:16px}
+.card{width:100%;height:100%;display:flex;flex-direction:column;align-items:stretch;text-align:left;padding:0;border-radius:18px;overflow:hidden;position:relative;
+  background:var(--panel);border:1px solid var(--line);transition:transform .16s,box-shadow .16s;box-shadow:0 10px 24px -18px rgb(0 0 0/.6)}
+.card::before{content:"";height:5px;background:var(--c)}
+.card .art{display:grid;place-items:center;aspect-ratio:16/9;background:radial-gradient(circle at 50% 115%,color-mix(in srgb,var(--c) 75%,transparent),transparent 68%),#120c22;position:relative;overflow:hidden}
+.card .art::after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(rgb(0 0 0/.18) 0 1px,transparent 1px 3px)}
+.card .art svg{width:74%;filter:drop-shadow(0 8px 10px rgb(0 0 0/.45));transition:transform .2s}
+.card>span:not(.art){padding:0 16px}
+.cn{font-family:Silkscreen,monospace;font-size:19px;line-height:1.1;margin-top:14px}
+.cm{color:var(--muted);font-size:14px;margin-top:4px}
+.ce{font-size:13px;color:var(--muted);margin-top:2px}
+.chips{display:flex;flex-wrap:wrap;gap:4px;margin-top:10px}
+.chips i{font:12px/1 ui-monospace,Menlo,monospace;font-style:normal;background:var(--soft);border-radius:6px;padding:4px 6px}
+.go{margin-top:auto;padding:14px 16px 16px!important;font-weight:500;display:flex;align-items:center;gap:8px}
+.go b{color:var(--c);filter:brightness(.85)}
+.card:hover,.card:focus-visible{transform:translateY(-5px);box-shadow:0 0 0 3px var(--c),0 18px 34px -14px var(--c)}
+.card:focus-visible{outline:none}
+.card:hover .art svg,.card:focus-visible .art svg{transform:scale(1.07) rotate(-2deg)}
+.card:focus-visible .go b{animation:blink .8s steps(2,start) infinite}
+.homerow{display:grid;grid-template-columns:1.4fr 1fr;gap:16px;margin-bottom:28px}
+@media(max-width:760px){.homerow{grid-template-columns:1fr}}
+.hdrop,.hon{border-radius:18px;padding:20px;display:grid;gap:8px;align-content:start}
+.hdrop{border:2px dashed var(--line);background:var(--shell)}
+.hdrop.over{border-color:var(--acc);background:var(--soft)}
+.hon{background:linear-gradient(135deg,#2a0d4a,#5a1460);color:#f6f0ff}
+.hon p{color:#e3dcf7}
+.hdrop b,.hon b{font-family:Silkscreen,monospace;font-weight:400;font-size:18px}
+.hdrop .inline,.hon .inline{margin-top:4px}
+.hon button{background:var(--cyan);color:#0a0516;border:0;font-weight:500}
+.recent{display:flex;gap:12px;overflow-x:auto;padding:4px 2px 12px;scroll-snap-type:x mandatory}
+.rg{flex:0 0 172px;scroll-snap-align:start;display:grid;gap:4px;text-align:left;padding:0 0 12px;border-radius:14px;overflow:hidden;background:var(--panel)}
+.rg-art{display:grid;place-items:center;aspect-ratio:16/10;background:radial-gradient(circle at 50% 120%,color-mix(in srgb,var(--c) 70%,transparent),transparent 70%),#120c22}
+.rg-art svg{width:70%}
+.rg b,.rg small{padding:0 12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rg small{color:var(--muted);font-size:13px}
+.rg:hover,.rg:focus-visible{box-shadow:0 0 0 3px var(--c)}
+.homefoot{color:var(--muted);font-size:14px;border-top:1px solid var(--line);padding-top:16px}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style>
 </head>
 <body>
-<div class="wrap">
+<div id="home">
+  <section class="hero" aria-labelledby="heroTitle">
+    <div class="stars" aria-hidden="true"></div><div class="stars b" aria-hidden="true"></div>
+    <div class="sun" aria-hidden="true"></div><div class="floor" aria-hidden="true"></div>
+    <div class="hud" aria-hidden="true"><span><b>1UP</b> 000000</span><span>CONSOLAS <i>05</i></span></div>
+    <div class="hero-in">
+      <p class="kicker">Emuladores de código abierto en tu navegador</p>
+      <h1 class="title" id="heroTitle">Arcade<br>Retro</h1>
+      <p class="sub">Super Nintendo, NES, Game Boy, Game Boy Advance y Mega Drive, compilados a WebAssembly. Tus juegos nunca salen de tu navegador.</p>
+      <button class="start" id="startBtn"><span>▶ Pulsa Start</span></button>
+    </div>
+  </section>
+  <section class="pick" aria-labelledby="pickTitle">
+    <h2 id="pickTitle">Elige tu consola</h2>
+    <p class="lead">Usa el ratón, las flechas del teclado o la cruceta del mando, y pulsa A o Enter.</p>
+    <ul class="cards" id="cards"></ul>
+    <div class="homerow">
+      <div class="hdrop" id="hdrop">
+        <b>¿Ya tienes el juego?</b>
+        <p class="note" style="margin:0">Arrastra aquí cualquier ROM y elijo la consola por ti, según el archivo.</p>
+        <div class="inline"><button class="primary" id="hPick">Elegir archivo</button></div>
+      </div>
+      <div class="hon">
+        <b>Jugar con un amigo</b>
+        <p style="margin:0">Crea una sala, pásale el enlace y jueguen cada uno desde su casa. O compartan teclado y mandos en el mismo equipo.</p>
+        <div class="inline"><button id="hOnline">Jugar en línea</button></div>
+      </div>
+    </div>
+    <h2>Seguir jugando</h2>
+    <div class="recent" id="recent"></div>
+    <p class="homefoot">No incluye juegos: usa copias de juegos que te pertenezcan. Los emuladores son Snes9x, FCEUmm, Gambatte, VBA-Next y Genesis Plus GX, todos de código abierto y tomados de sus repositorios en GitHub. Sus licencias están en la pestaña Info de cada consola.</p>
+  </section>
+</div>
+
+<div class="wrap" id="play" hidden>
   <header>
     <div class="logo">
-      <div class="dots" aria-hidden="true"><i style="background:var(--blu)"></i><i style="background:var(--red)"></i><i style="background:var(--grn)"></i><i style="background:var(--yel)"></i></div>
-      <div><h1>Emulador SNES</h1><small>Snes9x en WebAssembly. Tus juegos no salen de tu navegador.</small></div>
+      <button class="ghost back" id="homeBtn">◀ Inicio</button>
+      <span class="sysart" id="sysArt" aria-hidden="true"></span>
+      <div><h1 id="sysTitle">Arcade Retro</h1><small id="sysSub"></small></div>
     </div>
     <button class="primary" id="loadBtn">Cargar ROM</button>
-    <input type="file" id="file" accept=".sfc,.smc,.swc,.fig,.bin" hidden>
+    <input type="file" id="file" hidden>
   </header>
-
   <div class="main">
     <section class="console" aria-label="Consola">
       <div class="bezel">
@@ -142,8 +268,8 @@ pre{overflow-x:auto;font-size:12px;background:var(--panel);padding:12px;border-r
           <canvas id="cv" width="256" height="224" aria-label="Pantalla del juego"></canvas>
           <div class="drop" id="drop">
             <div>
-              <b>Inserta un cartucho</b>
-              <p>Arrastra aquí tu archivo .sfc o .smc, o elígelo desde tu equipo.</p>
+              <b id="dropTitle">Inserta un cartucho</b>
+              <p id="dropText">Arrastra aquí tu archivo de juego o elígelo desde tu equipo.</p>
               <button class="primary" id="pickBtn">Elegir archivo</button>
               <p class="note" id="coreNote" style="margin-top:14px;color:#c3bdd9">Preparando el emulador…</p>
             </div>
@@ -208,6 +334,7 @@ pre{overflow-x:auto;font-size:12px;background:var(--panel);padding:12px;border-r
               <select id="delay"><option value="3">3 cuadros</option><option value="4">4 cuadros</option><option value="5" selected>5 cuadros</option><option value="6">6 cuadros</option><option value="8">8 cuadros</option><option value="10">10 cuadros</option></select>
             </div>
             <p id="netStatus" class="note"></p>
+            <p id="netOne" class="note"></p>
             <label class="check" style="display:flex;gap:8px;align-items:center;margin:4px 0 10px"><input type="checkbox" id="autoStart" checked> Empezar solo cuando los dos tengan el mismo juego</label>
             <div class="inline"><button class="primary" id="startNet" disabled>Empezar partida</button><button id="leaveNet">Salir de la sala</button></div>
           </div>
@@ -229,16 +356,16 @@ pre{overflow-x:auto;font-size:12px;background:var(--panel);padding:12px;border-r
         <h3>Atajos</h3>
         <p class="note"><kbd>P</kbd> pausa · <kbd>Tab</kbd> mantener para ir rápido · <kbd>F2</kbd> guardar estado · <kbd>F4</kbd> cargar estado · <kbd>1</kbd>–<kbd>4</kbd> ranura · <kbd>F8</kbd> pantalla completa</p>
         <h3>Mandos</h3>
-        <p class="note">Cualquier mando estándar funciona sin configurar: el primero es el jugador 1 y el segundo el jugador 2. Botón derecho = A, abajo = B, arriba = X, izquierdo = Y.</p>
+        <p class="note">Cualquier mando estándar funciona sin configurar: el primero es el jugador 1 y el segundo el jugador 2. Botón derecho = A, abajo = B, arriba = X, izquierdo = Y. En Mega Drive: izquierdo = A, abajo = B, derecho = C.</p>
         <p class="note" id="padList"></p>
       </section>
 
       <section role="tabpanel" id="p-info" aria-labelledby="t-info" hidden>
-        <h2>Créditos y licencia</h2>
-        <p>El núcleo es <a href="https://github.com/libretro/snes9x">Snes9x</a> (versión libretro), © 1996–2023 Gary Henderson, Jerremy Koot y el equipo de Snes9x. Se distribuye gratis para uso no comercial bajo su propia licencia.</p>
-        <details><summary>Leer la licencia de Snes9x</summary><pre id="lic">Cargando…</pre></details>
+        <h2>Créditos y licencias</h2>
+        <p class="note">Cada consola usa un emulador libre de libretro, compilado desde su repositorio de GitHub sin cambios en su código.</p>
+        <ul class="list" id="credits"></ul>
         <p>El juego en línea fuera de claude.ai usa <a href="https://peerjs.com">PeerJS</a> (licencia MIT, texto en <a href="peerjs-LICENSE.txt">peerjs-LICENSE.txt</a>) y su servidor público gratuito para que los dos navegadores se encuentren.</p>
-        <p class="note">No incluye juegos. Usa solo copias de juegos que te pertenezcan. Acepta .sfc, .smc, .swc y .fig sin comprimir. Si el navegador no permite WebAssembly, se usa una versión en JavaScript más lenta.</p>
+        <p class="note">No incluye juegos. Usa solo copias de juegos que te pertenezcan. Carga las ROM sin comprimir (no .zip). Si el navegador no permite WebAssembly, se usa una versión en JavaScript más lenta.</p>
         <p class="note" id="engine"></p>
       </section>
     </aside>

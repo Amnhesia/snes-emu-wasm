@@ -1,7 +1,7 @@
-/* Emulador SNES: page logic. Drives the snes9x core built by build.sh
-   (snes9x.js + snes9x.wasm, or snes9x-asmjs.js when WebAssembly is blocked).
-   Sections: storage, core, audio, video, input, library and saves,
-   online play (lockstep over the page's live room), UI. */
+/* Arcade Retro: page logic. Drives the libretro cores built by build.sh
+   (cores/<id>.js + .wasm, or cores/<id>-asmjs.js when WebAssembly is blocked).
+   Sections: systems, storage, cores, audio, video, input, library and saves,
+   online play (lockstep over the page's live room or PeerJS), home menu, UI. */
 {
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -17,13 +17,56 @@ const DEFAULT_BINDS = {
   1: { UP: 'ArrowUp', DOWN: 'ArrowDown', LEFT: 'ArrowLeft', RIGHT: 'ArrowRight', A: 'KeyX', B: 'KeyZ', X: 'KeyS', Y: 'KeyA', L: 'KeyQ', R: 'KeyW', START: 'Enter', SELECT: 'ShiftRight' },
   2: { UP: 'KeyT', DOWN: 'KeyG', LEFT: 'KeyF', RIGHT: 'KeyH', A: 'KeyN', B: 'KeyB', X: 'KeyJ', Y: 'KeyV', L: 'KeyR', R: 'KeyY', START: 'KeyU', SELECT: 'KeyI' }
 };
+/* the consoles: each one is an open source libretro core built for the web */
+const SYSTEMS = {
+  snes: { name: 'Super Nintendo', short: 'SNES', year: 1990, maker: 'Nintendo', core: 'Snes9x', repo: 'libretro/snes9x', lic: 'licencia no comercial',
+    color: '#9b7bea', exts: ['sfc', 'smc', 'swc', 'fig'], factory: 'CoreSnes', pads: 2, ar: 4 / 3,
+    order: ['A', 'B', 'X', 'Y', 'L', 'R', 'START', 'SELECT'], btn: { A: 'A', B: 'B', X: 'X', Y: 'Y', L: 'L', R: 'R', START: 'Start', SELECT: 'Select' } },
+  nes: { name: 'Nintendo NES', short: 'NES', year: 1983, maker: 'Nintendo', core: 'FCEUmm', repo: 'libretro/libretro-fceumm', lic: 'GPL v2',
+    color: '#e23b4e', exts: ['nes', 'unf', 'unif'], factory: 'CoreNes', pads: 2, ar: 4 / 3,
+    order: ['A', 'B', 'START', 'SELECT'], btn: { A: 'A', B: 'B', START: 'Start', SELECT: 'Select' } },
+  gb: { name: 'Game Boy y Color', short: 'GB · GBC', year: 1989, maker: 'Nintendo', core: 'Gambatte', repo: 'libretro/Gambatte-libretro', lic: 'GPL v2',
+    color: '#9bbc0f', exts: ['gb', 'gbc', 'dmg'], factory: 'CoreGb', pads: 1, ar: 10 / 9,
+    order: ['A', 'B', 'START', 'SELECT'], btn: { A: 'A', B: 'B', START: 'Start', SELECT: 'Select' } },
+  gba: { name: 'Game Boy Advance', short: 'GBA', year: 2001, maker: 'Nintendo', core: 'VBA-Next', repo: 'libretro/vba-next', lic: 'GPL v2',
+    color: '#5b6ee8', exts: ['gba', 'agb'], factory: 'CoreGba', pads: 1, ar: 3 / 2,
+    order: ['A', 'B', 'L', 'R', 'START', 'SELECT'], btn: { A: 'A', B: 'B', L: 'L', R: 'R', START: 'Start', SELECT: 'Select' } },
+  md: { name: 'Mega Drive y Master System', short: 'MD · SMS · GG', year: 1988, maker: 'Sega', core: 'Genesis Plus GX', repo: 'libretro/Genesis-Plus-GX', lic: 'licencia no comercial',
+    color: '#22b5e5', exts: ['md', 'gen', 'smd', 'sms', 'gg', 'sg', 'bin'], factory: 'CoreMd', pads: 2, ar: 4 / 3,
+    order: ['Y', 'B', 'A', 'L', 'X', 'R', 'START', 'SELECT'], btn: { Y: 'A', B: 'B', A: 'C', L: 'X', X: 'Y', R: 'Z', START: 'Start', SELECT: 'Mode' } }
+};
+const SYS_IDS = Object.keys(SYSTEMS);
+const ALL_EXTS = [...new Set(SYS_IDS.flatMap(id => SYSTEMS[id].exts))];
+const extOf = name => ((String(name).match(/\.([a-z0-9]+)$/i) || [])[1] || '').toLowerCase();
+/* which console a file is for: its extension first, then the cartridge header */
+function detectSys(name, b) {
+  const ext = extOf(name);
+  if (ext && ext !== 'bin') for (const id of SYS_IDS) if (SYSTEMS[id].exts.includes(ext)) return id;
+  const at = (o, bytes) => bytes.every((x, i) => b[o + i] === x);
+  if (b.length > 0x110 && (at(0x100, [83, 69, 71, 65]) || at(0x101, [83, 69, 71, 65]))) return 'md';
+  if (b.length > 16 && at(0, [78, 69, 83, 26])) return 'nes';
+  if (b.length > 0x108 && at(0x104, [0xce, 0xed, 0x66, 0x66])) return 'gb';
+  if (b.length > 0xc0 && at(4, [0x24, 0xff, 0xae, 0x51])) return 'gba';
+  if (ext === 'bin') return 'snes';
+  return null;
+}
+/* little drawings of each console's controller or handheld, for the menu */
+const ART = {
+  snes: '<svg viewBox="0 0 120 72" aria-hidden="true"><rect x="14" y="11" width="26" height="8" rx="3" fill="#a9a5b5"/><rect x="80" y="11" width="26" height="8" rx="3" fill="#a9a5b5"/><rect x="4" y="16" width="112" height="42" rx="21" fill="#d6d3de"/><path d="M20 33h8v-8h8v8h8v8h-8v8h-8v-8h-8z" fill="#3b3746"/><rect x="50" y="38" width="9" height="4" rx="2" fill="#8d899a" transform="rotate(-28 54 40)"/><rect x="61" y="38" width="9" height="4" rx="2" fill="#8d899a" transform="rotate(-28 65 40)"/><circle cx="90" cy="27" r="5.5" fill="#2f5fc9"/><circle cx="80" cy="37" r="5.5" fill="#2c9a4f"/><circle cx="100" cy="37" r="5.5" fill="#d2283c"/><circle cx="90" cy="47" r="5.5" fill="#e7b416"/></svg>',
+  nes: '<svg viewBox="0 0 120 72" aria-hidden="true"><rect x="6" y="18" width="108" height="38" rx="4" fill="#cfcdd3"/><rect x="12" y="24" width="96" height="26" rx="2" fill="#26242b"/><path d="M20 34h6v-6h6v6h6v6h-6v6h-6v-6h-6z" fill="#6b6875"/><rect x="48" y="35" width="9" height="4" rx="2" fill="#cfcdd3"/><rect x="61" y="35" width="9" height="4" rx="2" fill="#cfcdd3"/><circle cx="84" cy="38" r="6" fill="#d2283c"/><circle cx="99" cy="38" r="6" fill="#d2283c"/></svg>',
+  gb: '<svg viewBox="0 0 120 72" aria-hidden="true"><path d="M42 3h36a4 4 0 0 1 4 4v53a10 10 0 0 1-10 10H42a4 4 0 0 1-4-4V7a4 4 0 0 1 4-4z" fill="#c9c7c0"/><rect x="43" y="8" width="34" height="28" rx="2" fill="#5a5a6a"/><rect x="49" y="12" width="22" height="20" fill="#9bbc0f"/><path d="M44 48h4v-4h4v4h4v4h-4v4h-4v-4h-4z" fill="#2e2c33"/><circle cx="68" cy="52" r="3.6" fill="#a3245c"/><circle cx="75" cy="47" r="3.6" fill="#a3245c"/></svg>',
+  gba: '<svg viewBox="0 0 120 72" aria-hidden="true"><rect x="6" y="14" width="108" height="46" rx="20" fill="#5a4fcf"/><rect x="34" y="18" width="52" height="38" rx="4" fill="#1d1b2b"/><rect x="40" y="23" width="40" height="27" fill="#8fb3ff"/><path d="M13 35h5v-5h5v5h5v5h-5v5h-5v-5h-5z" fill="#2a2550"/><circle cx="101" cy="33" r="4.6" fill="#2a2550"/><circle cx="93" cy="42" r="4.6" fill="#2a2550"/></svg>',
+  md: '<svg viewBox="0 0 120 72" aria-hidden="true"><path d="M18 17h84c10 0 16 8 16 19s-6 22-16 22c-8 0-12-6-20-6H38c-8 0-12 6-20 6C8 58 2 47 2 36s6-19 16-19z" fill="#26252c"/><circle cx="26" cy="36" r="12" fill="#3a3942"/><path d="M22 32v-6h8v6h6v8h-6v6h-8v-6h-6v-8z" fill="#5d5b68"/><rect x="53" y="29" width="14" height="5" rx="2.5" fill="#c4323a"/><circle cx="78" cy="43" r="5.5" fill="#55535f"/><circle cx="91" cy="38" r="5.5" fill="#55535f"/><circle cx="104" cy="33" r="5.5" fill="#55535f"/></svg>'
+};
+const BIT_NAME = Object.fromEntries(Object.entries(B).map(([k, v]) => [v, k]));
 const SHORTCUTS = new Set(['KeyP', 'Tab', 'F2', 'F4', 'F8', 'Digit1', 'Digit2', 'Digit3', 'Digit4', 'Escape']);
 /* Standard Gamepad API layout -> SNES (Nintendo positions: right=A, bottom=B) */
 const PAD = { 0: B.B, 1: B.A, 2: B.Y, 3: B.X, 4: B.L, 5: B.R, 6: B.L, 7: B.R, 8: B.SELECT, 9: B.START, 12: B.UP, 13: B.DOWN, 14: B.LEFT, 15: B.RIGHT };
 
 let M = null, engine = '';
 let running = false, paused = false, autoPaused = false, fast = false;
-let romPtr = 0, romBytes = null, romKey = '', romName = '', slot = 1, fps = 60.0988, inRate = 32040;
+let romPtr = 0, romMod = null, romBytes = null, romKey = '', romName = '', romSys = '', romExt = '', slot = 1, fps = 60.0988, inRate = 32040;
+let view = 'home', curSys = null, homePaused = false;
 const keyMask = { 1: 0, 2: 0 };
 let touchMask = 0;
 const memStore = new Map();
@@ -81,34 +124,42 @@ function wasmAllowed() {
   try { new WebAssembly.Module(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0])); return true; }
   catch (e) { return false; }
 }
-async function startCore(file) {
-  await loadScript(file);
-  const m = await SnesCore({ locateFile: f => f, print: () => {}, printErr: t => console.warn(t) });
+async function startCore(file, factory) {
+  if (!window[factory]) await loadScript(file);
+  const m = await window[factory]({ locateFile: f => 'cores/' + f, print: () => {}, printErr: t => console.warn(t) });
   m._emu_init();
+  m.namePtr = m._malloc(64);
   return m;
 }
-const coreReady = (async () => {
-  try {
+/* cores load one at a time, the first time a console is used */
+const cores = {};
+function getCore(sys) {
+  if (cores[sys]) return cores[sys];
+  const S = SYSTEMS[sys];
+  const p = (async () => {
+    let m = null;
     if (typeof WebAssembly === 'object' && wasmAllowed()) {
-      try { M = await startCore('snes9x.js'); engine = 'WebAssembly'; }
-      catch (e) { console.warn(e); }
+      try { m = await startCore(`cores/${sys}.js`, S.factory); m.engine = 'WebAssembly'; }
+      catch (e) { console.warn(e); delete window[S.factory]; }
     }
-    if (!M) {
-      note('Cargando la versión en JavaScript…');
-      M = await startCore('snes9x-asmjs.js');
-      engine = 'JavaScript (este navegador no permite WebAssembly aquí)';
+    if (!m) {
+      if (curSys === sys) note('Cargando la versión en JavaScript…');
+      m = await startCore(`cores/${sys}-asmjs.js`, S.factory);
+      m.engine = 'JavaScript (este navegador no permite WebAssembly aquí)';
     }
-    note('Listo para jugar.');
-    $('engine').textContent = 'Motor en uso: ' + engine + '.';
-  } catch (e) {
-    note('No se pudo iniciar el emulador: ' + e.message);
-    throw e;
-  }
-})();
-coreReady.catch(() => {});
-
-fetch('snes9x-LICENSE.txt').then(r => r.ok ? r.text() : Promise.reject()).then(t => { $('lic').textContent = t; })
-  .catch(() => { $('lic').textContent = 'Licencia en https://github.com/libretro/snes9x/blob/master/LICENSE'; });
+    return m;
+  })();
+  cores[sys] = p;
+  p.catch(() => { delete cores[sys]; });
+  return p;
+}
+function prepCore(sys) {
+  const S = SYSTEMS[sys];
+  note(`Preparando el emulador de ${S.name}…`);
+  getCore(sys).then(m => {
+    if (curSys === sys) { note('Listo para jugar.'); $('engine').textContent = `Motor de ${S.core}: ${m.engine}.`; }
+  }, e => { if (curSys === sys) note('No se pudo iniciar el emulador: ' + e.message); });
+}
 
 /* ---------------- audio ---------------- */
 const RING = 1 << 16, MASK = RING - 1;
@@ -175,8 +226,9 @@ function draw() {
 function thumb() {
   try {
     const t = document.createElement('canvas');
-    t.width = 128; t.height = 112;
-    t.getContext('2d').drawImage(cv, 0, 0, 128, 112);
+    const ar = (SYSTEMS[romSys] && SYSTEMS[romSys].ar) || 4 / 3;
+    t.width = 128; t.height = Math.round(128 / ar);
+    t.getContext('2d').drawImage(cv, 0, 0, t.width, t.height);
     return t.toDataURL('image/png');
   } catch (e) { return ''; }
 }
@@ -217,7 +269,8 @@ addEventListener('keydown', e => {
   const t = e.target;
   if (t && t.closest && t.closest('input[type=text],input[type=range]')) return;
   const hit = keyLookup.get(e.code);
-  if (running && hit) { keyMask[hit[0]] |= 1 << hit[1]; e.preventDefault(); return; }
+  if (running && view === 'play' && hit) { keyMask[hit[0]] |= 1 << hit[1]; e.preventDefault(); return; }
+  if (view === 'home') { homeKey(e); return; }
   if (!running || e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.code === 'Tab' && !net.playing) { fast = true; e.preventDefault(); }
   else if (e.code === 'KeyP' || e.code === 'Escape') togglePause();
@@ -257,7 +310,9 @@ function setBind(p, name, code) {
 }
 let ctrlPlayer = 1;
 function renderBinds() {
-  $('binds').innerHTML = BTN_ORDER.map(([name, label, color]) => {
+  const S = SYSTEMS[curSys];
+  const rows = BTN_ORDER.slice(0, 4).concat(S ? S.order.map(n => [n, S.btn[n], curSys === 'snes' ? (BTN_ORDER.find(x => x[0] === n) || [])[2] : '']) : BTN_ORDER.slice(4));
+  $('binds').innerHTML = rows.map(([name, label, color]) => {
     const w = waitingBind && waitingBind.p === ctrlPlayer && waitingBind.name === name;
     return `<div class="bind"><span>${color ? `<span class="dot" style="background:${color}"></span>` : ''}${label}</span>` +
       `<button data-n="${name}" class="${w ? 'wait' : ''}" aria-label="Tecla para ${label}">${w ? 'Pulsa una tecla' : esc(keyName(binds[ctrlPlayer][name]))}</button></div>`;
@@ -286,7 +341,9 @@ function tick(t) {
   const dt = Math.min(100, t - (last || t)); last = t;
   const [p1, p2] = padMasks();
   if (++uiTick % 30 === 0) renderLocalPlayers();
-  if (!running) return;
+  if (net.ch && !net.playing && uiTick % 90 === 0) netPublish();  // a lost update is sent again
+  if (view === 'home') homePad();
+  if (!running || view !== 'play') return;
   if (net.playing) { netTick(dt, keyMask[1] | keyMask[2] | touchMask | p1 | p2); return; }
   if (paused) return;
   M._emu_set_pad(0, keyMask[1] | touchMask | p1);
@@ -310,29 +367,46 @@ async function hashBytes(buf) {
     return 'f' + (h >>> 0).toString(16) + buf.length.toString(16);
   }
 }
-/* Put the ROM into the core. fresh=true skips the battery save (online play). */
+/* Put the ROM into the core. fresh=true skips the battery save (online play).
+   The core gets a file name too: some cores read the game from a file and
+   Genesis Plus GX picks Mega Drive, Master System or Game Gear by its extension. */
 function bootRom(fresh) {
   running = false;
   const p = M._malloc(romBytes.length);
   M.HEAPU8.set(romBytes, p);
-  const ok = M._emu_load(p, romBytes.length);
-  if (romPtr) M._free(romPtr);
-  romPtr = p;
+  const nm = 'rom.' + (romExt || SYSTEMS[romSys].exts[0]);
+  for (let i = 0; i < nm.length; i++) M.HEAPU8[M.namePtr + i] = nm.charCodeAt(i) & 0x7f;
+  M.HEAPU8[M.namePtr + nm.length] = 0;
+  const ok = M._emu_load(p, romBytes.length, M.namePtr);
+  if (romPtr && romMod) romMod._free(romPtr);
+  romPtr = p; romMod = M;
   if (!ok) return false;
-  fps = M._emu_fps() || 60.0988;
+  fps = M._emu_fps() || 60;
   inRate = M._emu_sample_rate() || 32040;
+  const ar = M._emu_aspect();
+  setAspect(ar > 0.5 && ar < 3 ? ar : SYSTEMS[romSys].ar);
   wpos = rpos = 0; primed = false; acc = 0; last = 0;
   return true;
 }
-async function openGame(bytes, name) {
-  try { await coreReady; } catch (e) { return; }
+function setAspect(ar) { scr.style.setProperty('--ar', String(Math.round(ar * 1000) / 1000)); }
+function clearGame() {
+  running = false; romKey = ''; romBytes = null; romName = ''; romSys = ''; homePaused = false;
+  setUi(false); $('gameName').textContent = 'Sin juego'; $('drop').classList.remove('hide');
+}
+async function openGame(bytes, name, sys) {
   if (net.playing) { toast('Sal de la partida en línea para cambiar de juego'); return; }
   ensureAudio();
   await saveSram();
-  romBytes = bytes;
+  running = false;
+  enterSystem(sys, true);
+  let m;
+  try { m = await getCore(sys); } catch (e) { toast('No se pudo iniciar el emulador'); return; }
+  M = m;
+  romBytes = bytes; romSys = sys;
+  const ext = extOf(name);
+  romExt = SYSTEMS[sys].exts.includes(ext) ? ext : SYSTEMS[sys].exts[0];
   if (!bootRom(false)) {
-    romKey = ''; romBytes = null; setUi(false);
-    $('gameName').textContent = 'Sin juego'; $('drop').classList.remove('hide');
+    clearGame();
     toast('El emulador no pudo abrir esa ROM');
     return;
   }
@@ -341,7 +415,7 @@ async function openGame(bytes, name) {
   await loadSram();
   $('gameName').textContent = romName;
   $('drop').classList.add('hide');
-  paused = false; $('pauseBtn').textContent = 'Pausa';
+  paused = false; homePaused = false; $('pauseBtn').textContent = 'Pausa';
   setUi(true);
   running = true;
   toast('¡A jugar!');
@@ -351,57 +425,77 @@ async function openGame(bytes, name) {
 }
 async function loadFile(file) {
   if (!file) return;
-  if (/\.(zip|7z|rar)$/i.test(file.name)) { toast('Descomprime el archivo y carga el .sfc o .smc'); return; }
+  if (/\.(zip|7z|rar|gz)$/i.test(file.name)) { toast('Descomprime el archivo y carga la ROM que trae dentro'); return; }
   let buf;
   try { buf = new Uint8Array(await file.arrayBuffer()); } catch (e) { toast('No se pudo leer el archivo'); return; }
-  if (buf.length < 0x8000 || buf.length > 16 << 20) { toast('Ese archivo no parece una ROM de SNES'); return; }
-  openGame(buf, file.name);
+  if (buf.length < 1024 || buf.length > 64 << 20) { toast('Ese archivo no parece una ROM'); return; }
+  let sys = detectSys(file.name, buf);
+  if (!sys && view === 'play' && curSys) sys = curSys;
+  if (!sys) { toast('No reconozco ese archivo. Elige primero la consola en el inicio'); return; }
+  openGame(buf, file.name, sys);
 }
 function setUi(on) {
   for (const id of ['pauseBtn', 'resetBtn']) $(id).disabled = !on || net.playing;
   $('led').classList.toggle('on', on);
 }
-for (const id of ['loadBtn', 'pickBtn']) $(id).addEventListener('click', () => $('file').click());
+for (const id of ['loadBtn', 'pickBtn', 'hPick']) $(id).addEventListener('click', () => $('file').click());
+$('file').setAttribute('accept', ALL_EXTS.map(x => '.' + x).join(','));
 $('file').addEventListener('change', e => { loadFile(e.target.files[0]); e.target.value = ''; });
 const scr = $('screen'), drop = $('drop');
-scr.addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('over'); });
-scr.addEventListener('dragleave', () => drop.classList.remove('over'));
-scr.addEventListener('drop', e => { e.preventDefault(); drop.classList.remove('over'); loadFile(e.dataTransfer.files[0]); });
+for (const [zone, mark] of [[scr, drop], [$('hdrop'), $('hdrop')]]) {
+  zone.addEventListener('dragover', e => { e.preventDefault(); mark.classList.add('over'); });
+  zone.addEventListener('dragleave', () => mark.classList.remove('over'));
+  zone.addEventListener('drop', e => { e.preventDefault(); mark.classList.remove('over'); loadFile(e.dataTransfer.files[0]); });
+}
 
 /* library: ROMs kept in this browser only */
 async function addToLibrary() {
   const lib = (await dbGet('library')) || [];
   const rest = lib.filter(g => g.key !== romKey);
-  rest.unshift({ key: romKey, name: romName, size: romBytes.length, last: Date.now() });
-  const keep = rest.slice(0, 12);
-  for (const g of rest.slice(12)) await dbSet('rom:' + g.key, undefined);
+  rest.unshift({ key: romKey, name: romName, size: romBytes.length, last: Date.now(), sys: romSys, ext: romExt });
+  const keep = rest.slice(0, 16);
+  for (const g of rest.slice(16)) await dbSet('rom:' + g.key, undefined);
   if (!lib.some(g => g.key === romKey)) await dbSet('rom:' + romKey, romBytes.slice());
   await dbSet('library', keep);
   renderLibrary();
 }
+const badge = sys => { const S = SYSTEMS[sys] || SYSTEMS.snes; return `<span class="badge" style="--c:${S.color}">${esc(S.short)}</span>`; };
 async function renderLibrary() {
   const lib = (await dbGet('library')) || [];
   $('library').innerHTML = lib.length ? lib.map(g =>
-    `<li><span>${esc(g.name)}<small>${new Date(g.last).toLocaleDateString()} · ${(g.size / 1048576).toFixed(1)} MB</small></span>` +
+    `<li>${badge(g.sys)}<span>${esc(g.name)}<small>${new Date(g.last).toLocaleDateString()} · ${(g.size / 1048576).toFixed(1)} MB</small></span>` +
     `<button data-play="${esc(g.key)}">Jugar</button><button class="ghost" data-del="${esc(g.key)}" aria-label="Quitar ${esc(g.name)}">Quitar</button></li>`).join('')
     : '<li class="empty" style="border:0;background:none;padding:0">Todavía no has abierto ningún juego.</li>';
+  $('recent').innerHTML = lib.length ? lib.slice(0, 8).map(g => {
+    const S = SYSTEMS[g.sys] || SYSTEMS.snes;
+    return `<button class="rg" data-play="${esc(g.key)}" style="--c:${S.color}"><span class="rg-art">${ART[g.sys || 'snes']}</span>` +
+      `<b>${esc(g.name)}</b><small>${esc(S.short)} · ${new Date(g.last).toLocaleDateString([], { day: 'numeric', month: 'short' })}</small></button>`;
+  }).join('') : '<p class="empty">Cuando abras un juego aparecerá aquí para volver con un toque.</p>';
+}
+async function playFromLibrary(key) {
+  const lib = (await dbGet('library')) || [];
+  const g = lib.find(x => x.key === key);
+  const bytes = await dbGet('rom:' + key);
+  if (!g || !bytes) { toast('Ese juego ya no está guardado; ábrelo otra vez desde tu equipo'); return; }
+  if (running && romKey === key) { enterSystem(romSys); return; }
+  const sys = g.sys || 'snes';
+  openGame(bytes, g.name + '.' + (g.ext || SYSTEMS[sys].exts[0]), sys);
 }
 $('library').addEventListener('click', async e => {
   const b = e.target.closest('button');
   if (!b) return;
-  const lib = (await dbGet('library')) || [];
-  if (b.dataset.play) {
-    const g = lib.find(x => x.key === b.dataset.play);
-    const bytes = await dbGet('rom:' + b.dataset.play);
-    if (!g || !bytes) { toast('Ese juego ya no está guardado; ábrelo otra vez desde tu equipo'); return; }
-    openGame(bytes, g.name);
-  } else if (b.dataset.del) {
+  if (b.dataset.play) playFromLibrary(b.dataset.play);
+  else if (b.dataset.del) {
+    const lib = (await dbGet('library')) || [];
     await dbSet('rom:' + b.dataset.del, undefined);
     await dbSet('library', lib.filter(x => x.key !== b.dataset.del));
     renderLibrary();
   }
 });
-renderLibrary();
+$('recent').addEventListener('click', e => {
+  const b = e.target.closest('button[data-play]');
+  if (b) playFromLibrary(b.dataset.play);
+});
 
 /* battery saves (SRAM) */
 let sramSum = -1;
@@ -493,7 +587,8 @@ function renderLocalPlayers() {
     if (n === 1) src.push('botones táctiles');
     return `<div class="player"><span class="n p${n}">${n}</span><div>Jugador ${n}<small>${esc(src.join(' · '))}</small></div></div>`;
   };
-  const html = p(1) + p(2);
+  const one = SYSTEMS[curSys] && SYSTEMS[curSys].pads === 1;
+  const html = p(1) + (one ? `<p class="note">${esc(SYSTEMS[curSys].name)} tiene un solo mando, así que aquí juega una persona.</p>` : p(2));
   if ($('localPlayers').innerHTML !== html) $('localPlayers').innerHTML = html;
   const list = pads.length ? 'Conectados: ' + pads.map((x, i) => `${i + 1}. ${x}`).join(', ') : 'No hay mandos conectados. Pulsa un botón del mando para que el navegador lo detecte.';
   if ($('padList').textContent !== list) $('padList').textContent = list;
@@ -667,7 +762,7 @@ function netPublish() {
   if (!net.ch) return;
   const from = Math.max(0, net.recorded - WIN + 1), inp = [];
   if (net.playing) for (let f = from; f <= net.recorded; f++) inp.push(net.local.get(f) | 0);
-  const np = { v: 1, code: net.code, role: net.role, name: net.name, hash: romKey || '', title: romName || '',
+  const np = { v: 1, code: net.code, role: net.role, name: net.name, hash: romKey || '', title: romName || '', sys: romSys || '',
     epoch: net.epoch, delay: net.delay, f: net.playing ? net.recorded : -1, i: inp, ck: net.ck };
   net.ch.presence({ np }).catch(() => {});
 }
@@ -781,13 +876,18 @@ function renderNet() {
   const ready = !!(net.other && romKey && net.other.hash === romKey);
   let status;
   if (net.playing) status = 'Jugando en línea.';
-  else if (!romKey && net.other && net.other.title) status = `Carga tu copia de «${String(net.other.title).slice(0, 40)}» para empezar.`;
+  else if (!romKey && net.other && net.other.title) {
+    const os = SYSTEMS[net.other.sys];
+    status = `Carga tu copia de «${String(net.other.title).slice(0, 40)}»${os ? ` (${os.name})` : ''} para empezar.`;
+  }
   else if (!romKey) status = 'Carga el juego antes de empezar.';
   else if (!net.other) status = inviteLink() ? 'Copia el enlace y envíaselo a tu amigo. Cuando entre, aparecerá aquí.' : 'Cuando tu amigo entre con el código, aparecerá aquí.';
   else if (!ready) status = 'Los dos tienen que cargar exactamente la misma ROM.';
   else if (net.role === 'host') status = $('autoStart').checked ? 'Todo listo. La partida empieza en un momento…' : 'Todo listo. Pulsa Empezar partida.';
   else status = 'Todo listo. La partida empieza en un momento…';
   $('netStatus').textContent = status;
+  const one = SYSTEMS[romSys || (net.other && net.other.sys)];
+  $('netOne').textContent = one && one.pads === 1 ? `${one.name} tiene un solo mando: en línea, el jugador 1 controla el juego y el otro ve la misma partida.` : '';
   if (ready && !net.playing && net.role === 'host' && $('autoStart').checked) {
     if (!net.autoT) net.autoT = setTimeout(() => {
       net.autoT = 0;
@@ -798,6 +898,125 @@ function renderNet() {
   $('startNet').disabled = !ready || net.playing;
   $('startNet').textContent = net.playing ? 'Jugando' : 'Empezar partida';
 }
+
+/* ---------------- views: home menu and play ---------------- */
+function showView(v) {
+  if (view === v) return;
+  view = v;
+  $('home').hidden = v !== 'home'; $('play').hidden = v !== 'play';
+  keyMask[1] = keyMask[2] = 0; fast = false; last = 0;
+  if (v === 'home') { document.title = 'Arcade Retro'; renderLibrary(); renderCards(); }
+  try { scrollTo(0, 0); } catch (e) {}
+}
+function applySystem() {
+  const S = SYSTEMS[curSys];
+  document.documentElement.style.setProperty('--sys', S ? S.color : '#9b7bea');
+  $('sysTitle').textContent = S ? S.name : 'Elige tu juego';
+  $('sysSub').textContent = S ? `${S.core}, de código abierto, en WebAssembly. Tus juegos no salen de tu navegador.` : 'Carga una ROM de cualquier consola y la reconozco sola.';
+  $('sysArt').innerHTML = S ? ART[curSys] : '';
+  $('dropTitle').textContent = S ? `Inserta un cartucho de ${S.short}` : 'Inserta un cartucho';
+  $('dropText').textContent = `Arrastra aquí tu archivo ${(S ? S.exts : ALL_EXTS).map(x => '.' + x).join(' ')} o elígelo desde tu equipo.`;
+  if (!running || romSys !== curSys) setAspect(S ? S.ar : 4 / 3);
+  document.title = S ? `${S.short} · Arcade Retro` : 'Arcade Retro';
+  for (const b of document.querySelectorAll('#touch button[data-b]')) {
+    const bit = +b.dataset.b;
+    if (bit >= 4 && bit <= 7) continue;
+    const name = BIT_NAME[bit], lab = S ? S.btn[name] : (BTN_ORDER.find(x => x[0] === name) || [])[1];
+    b.hidden = !lab;
+    if (lab) b.textContent = lab;
+  }
+  renderBinds(); renderLocalPlayers(); renderSlots();
+}
+/* open a console's screen. loading=true when a game is about to go in */
+function enterSystem(sys, loading) {
+  if (net.playing && sys !== romSys) { toast('Sal de la partida en línea para cambiar de consola'); return false; }
+  if (!loading && romSys && sys !== romSys) { saveSram(); clearGame(); }
+  curSys = sys;
+  applySystem();
+  showView('play');
+  if (!(running && sys === romSys)) $('drop').classList.remove('hide');
+  if (sys) prepCore(sys); else note('Sirve cualquier consola: reconozco el juego por su archivo.');
+  return true;
+}
+function renderCards() {
+  $('cards').innerHTML = SYS_IDS.map(id => {
+    const S = SYSTEMS[id], now = romSys === id && romKey;
+    return `<li><button class="card" data-sys="${id}" style="--c:${S.color}">` +
+      `<span class="art">${ART[id]}</span><span class="cn">${esc(S.name)}</span>` +
+      `<span class="cm">${esc(S.maker)} · ${S.year}</span>` +
+      `<span class="ce">Emulador ${esc(S.core)} · ${esc(S.lic)}</span>` +
+      `<span class="chips">${S.exts.slice(0, 6).map(x => `<i>.${x}</i>`).join('')}</span>` +
+      `<span class="go">${now ? 'Seguir con ' + esc(romName.slice(0, 24)) : 'Jugar'} <b aria-hidden="true">▶</b></span></button></li>`;
+  }).join('');
+}
+$('cards').addEventListener('click', e => {
+  const b = e.target.closest('[data-sys]');
+  if (b) { ensureAudio(); enterSystem(b.dataset.sys); }
+});
+function cardEls() { return [...document.querySelectorAll('#cards .card')]; }
+function focusCard(sys) {
+  const c = cardEls(), el = c.find(x => x.dataset.sys === sys) || c[0];
+  if (el) el.focus();
+}
+function moveCard(dir) {
+  const c = cardEls();
+  if (!c.length) return;
+  const cur = c.indexOf(document.activeElement);
+  if (cur < 0) { c[0].focus(); return; }
+  if (dir === 'l' || dir === 'r') { c[(cur + (dir === 'r' ? 1 : -1) + c.length) % c.length].focus(); return; }
+  const r0 = c[cur].getBoundingClientRect();
+  let best = null, bd = 1e9;
+  for (const el of c) {
+    const r = el.getBoundingClientRect(), dy = dir === 'd' ? r.top - r0.top : r0.top - r.top;
+    if (dy < 10) continue;
+    const d = dy * 3 + Math.abs(r.left - r0.left);
+    if (d < bd) { bd = d; best = el; }
+  }
+  if (best) best.focus();
+}
+const ARROWS = { ArrowLeft: 'l', ArrowRight: 'r', ArrowUp: 'u', ArrowDown: 'd' };
+function homeKey(e) {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  const t = e.target, onCard = t && t.closest && t.closest('#cards .card');
+  const free = !(t && t.closest && t.closest('button,input,a,select,summary'));
+  if (ARROWS[e.key] && (onCard || free)) { e.preventDefault(); moveCard(ARROWS[e.key]); }
+  else if (e.key === 'Enter' && free) { e.preventDefault(); focusCard(curSys); }
+}
+/* a gamepad moves through the menu too: stick or cross to move, A or Start to pick */
+let padPrev = 0, padHeld = 0;
+function homePad() {
+  const g = gamepads[0];
+  if (!g) { padPrev = 0; return; }
+  const bt = i => !!(g.buttons[i] && g.buttons[i].pressed);
+  const [x = 0, y = 0] = g.axes;
+  let m = 0;
+  if (bt(14) || x < -0.5) m |= 1; if (bt(15) || x > 0.5) m |= 2;
+  if (bt(12) || y < -0.5) m |= 4; if (bt(13) || y > 0.5) m |= 8;
+  if (bt(0) || bt(1) || bt(9)) m |= 16;
+  const now = performance.now(), fresh = m & ~padPrev;
+  if (fresh) padHeld = now + 380;
+  let act = fresh;
+  if (!fresh && (m & 15) && now > padHeld) { act = m & 15; padHeld = now + 140; }
+  padPrev = m;
+  if (act & 1) moveCard('l'); else if (act & 2) moveCard('r'); else if (act & 4) moveCard('u'); else if (act & 8) moveCard('d');
+  if (act & 16) {
+    const a = document.activeElement;
+    if (a && a.classList && a.classList.contains('card')) a.click(); else focusCard(curSys);
+  }
+}
+$('startBtn').addEventListener('click', () => focusCard(curSys));
+$('hOnline').addEventListener('click', () => {
+  enterSystem(romSys || curSys || null);
+  selectTab($('t-multi')); setMode(true);
+});
+$('homeBtn').addEventListener('click', () => {
+  if (net.playing) { toast('Sal de la partida en línea para volver al inicio'); return; }
+  showView('home'); setTimeout(() => focusCard(curSys));
+});
+$('credits').innerHTML = SYS_IDS.map(id => {
+  const S = SYSTEMS[id];
+  return `<li>${badge(id)}<span><b>${esc(S.core)}</b> para ${esc(S.name)}<small><a href="https://github.com/${S.repo}" target="_blank" rel="noopener">github.com/${S.repo}</a> · ${esc(S.lic)} · <a href="licenses/${id}.txt" target="_blank" rel="noopener">leer la licencia</a></small></span></li>`;
+}).join('');
 
 /* ---------------- tabs and other controls ---------------- */
 const tabs = [...document.querySelectorAll('[role=tab]')];
@@ -838,5 +1057,6 @@ function fullscreen() {
   } catch (e) { toast('Este navegador no permite pantalla completa aquí'); }
 }
 $('fsBtn').addEventListener('click', fullscreen);
-renderLocalPlayers();
+renderCards(); renderLibrary(); renderLocalPlayers();
+if (invite) enterSystem(null); else $('home').hidden = false;
 }

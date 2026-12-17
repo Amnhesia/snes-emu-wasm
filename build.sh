@@ -1,38 +1,46 @@
 #!/usr/bin/env bash
-# Builds the snes9x libretro core and the browser glue with Emscripten.
-# Output: web/snes9x.js + web/snes9x.wasm (WebAssembly build)
-#         web/snes9x-asmjs.js            (plain-JS fallback, no WebAssembly)
+# Builds the emulator cores (open-source libretro cores from GitHub, each at a
+# fixed commit) and links each one with the browser glue (src/glue.c).
+# Output, per system id:  web/cores/<id>.js + <id>.wasm   (WebAssembly)
+#                         web/cores/<id>-asmjs.js         (plain-JS fallback)
+#                         web/licenses/<id>.txt           (the core's license)
+# Usage: bash build.sh            (all cores)
+#        bash build.sh nes gb     (only some)
 # Needs: git, make, and an activated Emscripten SDK (emcc on PATH),
 #        or EMSDK pointing at an emsdk checkout.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
-SNES9X_REPO="https://github.com/libretro/snes9x.git"
-SNES9X_COMMIT="af870e0e46e02c64818d02db221040cc06d4aafc"
 WORK="${WORK:-$HERE/.build}"
+
+# id | repository | commit | makefile | archive the makefile writes | license file | JS factory name
+#    | extra C files from the core's tree that its makefile leaves out
+CORES=(
+  "snes|https://github.com/libretro/snes9x.git|af870e0e46e02c64818d02db221040cc06d4aafc|libretro/Makefile|libretro/snes9x_libretro_emscripten.bc|LICENSE|CoreSnes"
+  "nes|https://github.com/libretro/libretro-fceumm.git|fb919fb6fa881aaa6279b765d480220579e5c606|Makefile.libretro|fceumm_libretro_emscripten.bc|Copying|CoreNes"
+  "gb|https://github.com/libretro/Gambatte-libretro.git|c29be25df4e65241cb91830f138e2ef93a4cbdbd|Makefile.libretro|gambatte_libretro_emscripten.bc|COPYING|CoreGb"
+  "gba|https://github.com/libretro/vba-next.git|3368846492beb2632d8d6b013582abb3b720689e|Makefile.libretro|vba_next_libretro_emscripten.bc|LICENSE|CoreGba|libretro-common/memalign.c"
+  "md|https://github.com/libretro/Genesis-Plus-GX.git|51348f65738b0c75f4b8b4488fbc67645e3769af|Makefile.libretro|genesis_plus_gx_libretro_emscripten.bc|LICENSE.txt|CoreMd"
+)
+WANT=("$@")
 
 if ! command -v emcc >/dev/null; then
   if [ -n "${EMSDK:-}" ]; then source "$EMSDK/emsdk_env.sh" >/dev/null; fi
 fi
 command -v emcc >/dev/null || { echo "emcc not found: install/activate emsdk" >&2; exit 1; }
-
-mkdir -p "$WORK"
-if [ ! -d "$WORK/snes9x/.git" ]; then
-  git clone https://github.com/libretro/snes9x.git "$WORK/snes9x"
-fi
-git -C "$WORK/snes9x" fetch --depth 1 origin "$SNES9X_COMMIT" 2>/dev/null || true
-git -C "$WORK/snes9x" checkout -q "$SNES9X_COMMIT"
-
-# 1) The core, as a static archive.
-emmake make -C "$WORK/snes9x/libretro" platform=emscripten -j"$(nproc)"
-# The Makefile names the archive .bc; emcc wants .a for an archive.
-CORE="$WORK/libsnes9x_core.a"
-cp "$WORK/snes9x/libretro/snes9x_libretro_emscripten.bc" "$CORE"
-
-# 2) The libretro-common pieces a statically linked frontend must supply
-#    (Makefile.common leaves them out when STATIC_LINKING=1).
-LRC="$WORK/snes9x/libretro/libretro-common"
-INC=(-I"$WORK/snes9x/libretro" -I"$LRC/include")
+mkdir -p "$WORK" "$HERE/web/cores" "$HERE/web/licenses"
 OBJ="$WORK/obj"; mkdir -p "$OBJ"
+
+fetch() { # dir repo commit
+  if [ ! -d "$WORK/$1/.git" ]; then git clone -q "$2" "$WORK/$1"; fi
+  git -C "$WORK/$1" fetch -q --depth 1 origin "$3" 2>/dev/null || true
+  git -C "$WORK/$1" checkout -q "$3"
+}
+
+# libretro-common pieces a statically linked frontend must supply (the core
+# makefiles leave them out with STATIC_LINKING=1), taken from snes9x's copy.
+fetch snes "https://github.com/libretro/snes9x.git" af870e0e46e02c64818d02db221040cc06d4aafc
+LRC="$WORK/snes/libretro/libretro-common"
+INC=(-I"$WORK/snes/libretro" -I"$LRC/include")
 LRC_SRC=(compat/compat_posix_string.c compat/compat_strcasestr.c compat/compat_snprintf.c
   compat/compat_strl.c compat/fopen_utf8.c encodings/encoding_utf.c encodings/encoding_crc32.c
   encodings/encoding_deflate.c features/features_cpu.c file/file_path.c file/file_path_io.c
@@ -44,22 +52,36 @@ for f in "${LRC_SRC[@]}"; do
   emcc -O3 "${INC[@]}" -c "$LRC/$f" -o "$o"
   LRC_OBJ+=("$o")
 done
-# 3) Our glue, compiled as C so its exported names are not mangled.
+# The libretro-common objects go in an archive, so a core that brings its
+# own copy of a function keeps it and only the missing ones are pulled in.
+rm -f "$OBJ/lrc.a"; emar rcs "$OBJ/lrc.a" "${LRC_OBJ[@]}"
+# Our glue, compiled as C so its exported names are not mangled.
 emcc -O3 "${INC[@]}" -c "$HERE/src/glue.c" -o "$OBJ/glue.o"
 
 EXPORTS='["_emu_init","_emu_load","_emu_run","_emu_reset","_emu_set_pad","_emu_video_ptr","_emu_video_w","_emu_video_h","_emu_audio_ptr","_emu_audio_frames","_emu_audio_clear","_emu_fps","_emu_sample_rate","_emu_aspect","_emu_state_size","_emu_state_save","_emu_state_load","_emu_sram_ptr","_emu_sram_size","_emu_ram_hash","_malloc","_free"]'
-COMMON=(-O3 "$OBJ/glue.o" "$CORE" "${LRC_OBJ[@]}"
-  -sMODULARIZE=1 -sEXPORT_NAME=SnesCore
-  -sEXPORTED_FUNCTIONS="$EXPORTS"
-  -sEXPORTED_RUNTIME_METHODS='["HEAPU8","HEAP16","HEAPU32"]'
-  -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=67108864
-  -sDYNAMIC_EXECUTION=0 -sENVIRONMENT=web,worker,node
-  -sSTACK_SIZE=1048576)
 
-# 4) WebAssembly build.
-em++ "${COMMON[@]}" -o "$HERE/web/snes9x.js"
-# 5) Fallback for browsers or pages where WebAssembly is blocked.
-em++ "${COMMON[@]}" -sWASM=0 -o "$HERE/web/snes9x-asmjs.js"
-
-cp "$WORK/snes9x/LICENSE" "$HERE/web/snes9x-LICENSE.txt"
-ls -l "$HERE/web"
+for spec in "${CORES[@]}"; do
+  IFS='|' read -r id repo commit mk archive lic factory extra <<<"$spec"
+  if [ ${#WANT[@]} -gt 0 ] && [[ ! " ${WANT[*]} " =~ " $id " ]]; then continue; fi
+  echo "== $id"
+  fetch "$id" "$repo" "$commit"
+  emmake make -C "$WORK/$id/$(dirname "$mk")" -f "$(basename "$mk")" platform=emscripten -j"$(nproc)"
+  cp "$WORK/$id/$archive" "$WORK/core-$id.a"     # emcc wants .a, not .bc, for an archive
+  EXTRA_OBJ=()
+  for f in ${extra:-}; do
+    o="$OBJ/$id-$(basename "$f" .c).o"
+    emcc -O3 -I"$WORK/$id/libretro-common/include" -c "$WORK/$id/$f" -o "$o"
+    EXTRA_OBJ+=("$o")
+  done
+  COMMON=(-O3 "$OBJ/glue.o" "${EXTRA_OBJ[@]}" "$WORK/core-$id.a" "$OBJ/lrc.a"
+    -sMODULARIZE=1 -sEXPORT_NAME="$factory"
+    -sEXPORTED_FUNCTIONS="$EXPORTS"
+    -sEXPORTED_RUNTIME_METHODS='["HEAPU8","HEAP16","HEAPU32"]'
+    -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=67108864
+    -sDYNAMIC_EXECUTION=0 -sENVIRONMENT=web,worker,node
+    -sSTACK_SIZE=1048576)
+  em++ "${COMMON[@]}" -o "$HERE/web/cores/$id.js"
+  em++ "${COMMON[@]}" -sWASM=0 -o "$HERE/web/cores/$id-asmjs.js"
+  cp "$WORK/$id/$lic" "$HERE/web/licenses/$id.txt"
+done
+ls -l "$HERE/web/cores"

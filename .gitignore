@@ -4,3 +4,14 @@ node_modules/
 *.smc
 *.swc
 *.fig
+*.nes
+*.gb
+*.gbc
+*.gba
+*.md
+!README.md
+*.gen
+*.smd
+*.sms
+*.gg
+*.bin

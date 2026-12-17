@@ -5,10 +5,12 @@
 // Also checks the single-player page (ROM load, drawing, keys, save states)
 // and the GitHub Pages path: a fake PeerJS link, an invite link with the
 // room code, and the game starting by itself once both have the same ROM.
-// Usage: node page_test.cjs <web dir> <rom> [nowasm]
+// Also opens every console from the home menu with our own test ROMs.
+// Usage: node page_test.cjs <web dir> <rom dir> [nowasm]
 const fs = require('fs'), path = require('path'), vm = require('vm');
-const [webDir, romFile, mode] = process.argv.slice(2);
-const rom = fs.readFileSync(romFile);
+const [webDir, romDir, mode] = process.argv.slice(2);
+const rom = fs.readFileSync(path.join(romDir, 'test.sfc'));
+const FACTORY = { snes: 'CoreSnes', nes: 'CoreNes', gb: 'CoreGb', gba: 'CoreGba', md: 'CoreMd' };
 let now = 0;                                   // shared virtual clock (ms)
 const wait = ms => new Promise(r => setTimeout(r, ms));
 
@@ -87,7 +89,7 @@ function makePage(label, withRoom, opts = {}) {
   function el(id) {
     const ls = {}, attrs = {};
     return { id, ls, value: id === 'vol' ? '70' : id === 'delay' ? '5' : '', disabled: false, textContent: '', innerHTML: '',
-      hidden: ['netRoom', 'multiOnline'].includes(id), checked: id === 'autoStart', dataset: {}, width: 256, height: 224, files: [], className: '',
+      hidden: ['netRoom', 'multiOnline', 'play'].includes(id), style: { setProperty() {} }, checked: id === 'autoStart', dataset: {}, width: 256, height: 224, files: [], className: '',
       classList: { add() {}, remove() {}, toggle() {} }, setAttribute: (k, v) => { attrs[k] = String(v); }, getAttribute: k => attrs[k],
       addEventListener: (t, f) => on(ls, t, f), click() {}, focus() {}, closest: () => null,
       getContext: () => ({ putImageData: img => { st.lastImg = img; st.frames++; }, drawImage() {} }),
@@ -106,7 +108,7 @@ function makePage(label, withRoom, opts = {}) {
     requestAnimationFrame: f => rafs.push(f),
     addEventListener: (t, f) => on(listeners, t, f),
     document: {
-      hidden: false, fullscreenElement: null,
+      hidden: false, fullscreenElement: null, activeElement: null, title: '', documentElement: { style: { setProperty() {} } },
       getElementById: id => els[id] || (els[id] = el(id)),
       querySelectorAll: () => [],
       addEventListener() {},
@@ -115,7 +117,8 @@ function makePage(label, withRoom, opts = {}) {
         setTimeout(() => {
           if (s.src === 'peerjs.min.js') { if (opts.peer) g.Peer = class extends FakePeer { constructor(...a) { super(...a); this.page = st; } }; return s.onload(); }
           try {
-            vm.runInContext(fs.readFileSync(path.join(webDir, s.src), 'utf8') + '\n;globalThis.SnesCore = SnesCore;', ctx);
+            const F = FACTORY[path.basename(s.src).replace(/(-asmjs)?\.js$/, '')];
+            vm.runInContext(fs.readFileSync(path.join(webDir, s.src), 'utf8') + `\n;globalThis.${F} = ${F};`, ctx);
             s.onload();
           } catch (e) { s.onerror(e); }
         });
@@ -145,7 +148,8 @@ function makePage(label, withRoom, opts = {}) {
   st.$ = id => g.document.getElementById(id);
   st.key = (type, code) => (listeners[type] || []).forEach(f => f({ code, preventDefault() {}, target: { closest: () => null } }));
   st.click = id => st.$(id).ls.click[0]({});
-  st.loadRom = () => { st.$('file').files = [{ name: 'test.sfc', arrayBuffer: async () => rom.buffer.slice(rom.byteOffset, rom.byteOffset + rom.length) }]; st.$('file').ls.change[0]({ target: st.$('file') }); };
+  st.loadRom = (name = 'test.sfc', data = rom) => { st.$('file').files = [{ name, arrayBuffer: async () => data.buffer.slice(data.byteOffset, data.byteOffset + data.length) }]; st.$('file').ls.change[0]({ target: st.$('file') }); };
+  st.pick = sys => st.$('cards').ls.click[0]({ target: { closest: () => ({ dataset: { sys } }) } });
   st.center = () => { const d = st.lastImg.data, w = st.lastImg.width, h = st.lastImg.height, o = ((h >> 1) * w + (w >> 1)) * 4; return [d[o], d[o + 1], d[o + 2]]; };
   return st;
 }
@@ -162,7 +166,11 @@ const check = (ok, msg) => { console.log((ok ? 'ok   ' : 'FAIL ') + msg); if (!o
 (async () => {
   /* single player */
   const s = makePage('solo', false);
-  await wait(1500);
+  await wait(300);
+  check(!s.$('home').hidden && s.$('play').hidden, 'the page opens on the home menu');
+  check((s.$('cards').innerHTML.match(/class="card"/g) || []).length === 5, 'the menu shows five consoles');
+  s.pick('snes'); await wait(1500);
+  check(!s.$('play').hidden && s.$('sysTitle').textContent === 'Super Nintendo', 'picking a console opens its screen: ' + s.$('sysTitle').textContent);
   check(/Listo/.test(s.$('coreNote').textContent), 'core started: ' + s.$('coreNote').textContent);
   s.loadRom(); await wait(400);
   await step([s], 30);
@@ -179,7 +187,30 @@ const check = (ok, msg) => { console.log((ok ? 'ok   ' : 'FAIL ') + msg); if (!o
   s.key('keydown', 'F4'); await wait(100);
   check(/cargada/.test(s.$('toast').textContent), 'F4 loads: ' + s.$('toast').textContent);
   check(/Ranura 1/.test(s.$('slots').innerHTML) && /<img/.test(s.$('slots').innerHTML), 'slot tile shows a picture');
-  check(/test/.test(s.$('library').innerHTML), 'game listed in the library');
+  check(/test/.test(s.$('library').innerHTML) && /SNES/.test(s.$('recent').innerHTML), 'game listed in the library and on the home menu');
+
+  /* every other console, from its own test ROM; some by file contents only */
+  const cases = [['nes', 'test.nes', 'juego.rom', 'Nintendo NES'], ['gb', 'test.gb', 'test.gb', 'Game Boy y Color'],
+    ['gba', 'test.gba', 'test.gba', 'Game Boy Advance'], ['md', 'test.md', 'juego.bin', 'Mega Drive y Master System']];
+  for (const [sys, file, as, title] of cases) {
+    const before = s.frames;
+    s.click('homeBtn'); await wait(10);
+    check(!s.$('home').hidden, `${sys}: back on the home menu`);
+    s.loadRom(as, fs.readFileSync(path.join(romDir, file))); await wait(1800);
+    await step([s], 30);
+    check(s.$('sysTitle').textContent === title && s.frames > before + 20, `${sys}: "${as}" opens on ${s.$('sysTitle').textContent} and draws`);
+    const rest = s.center().join();
+    s.key('keydown', 'KeyX'); await step([s], 6);
+    const held = s.center().join();
+    s.key('keyup', 'KeyX'); await step([s], 6);
+    check(rest !== held && s.center().join() === rest, `${sys}: the screen answers the A key (${rest} -> ${held})`);
+    s.key('keydown', 'F2'); await wait(100);
+    check(/ranura 1/i.test(s.$('toast').textContent), `${sys}: saves a state`);
+  }
+  check(/NES/.test(s.$('recent').innerHTML) && /GBA/.test(s.$('recent').innerHTML), 'recent games show their console');
+  s.click('homeBtn'); await wait(10);
+  s.$('recent').ls.click[0]({ target: { closest: () => ({ dataset: { play: null } }) } });
+  check(true, 'recent click handler runs');
 
   /* online */
   const a = makePage('host', true), b = makePage('guest', true);
@@ -218,6 +249,26 @@ const check = (ok, msg) => { console.log((ok ? 'ok   ' : 'FAIL ') + msg); if (!o
   const before = a.frames; now += 7000; await step([a], 30);
   check(/Sigues jugando solo/.test(a.$('toast').textContent) && a.frames > before, 'host keeps playing when the guest leaves');
   check(!!s.$('netAvail').textContent, 'without the room or WebRTC, online play says it is unavailable');
+
+  /* online on another console: Mega Drive */
+  const md = fs.readFileSync(path.join(romDir, 'test.md'));
+  const c = makePage('md-host', true), d = makePage('md-guest', true);
+  await wait(1800);
+  c.loadRom('juego.bin', md); d.loadRom('juego.md', md); await wait(1800);
+  c.click('hostBtn'); await wait(50);
+  d.$('joinCode').value = c.$('roomCode').textContent; d.click('joinBtn'); await wait(50);
+  for (let i = 0; i < 400 && !/En línea/.test(d.$('netBadge').textContent); i++) { await step([c, d], 1); await wait(10); }
+  check(/En línea · J2/.test(d.$('netBadge').textContent), 'Mega Drive: online game started (' + d.$('netStatus').textContent + ' / host: ' + c.$('netStatus').textContent + ' ' + c.$('netBadge').textContent + ' ' + c.$('toast').textContent + ')');
+  c.published = []; d.published = [];
+  for (let i = 0; i < 900; i++) {
+    for (const p of [c, d]) if (rnd() < 0.08) p.key(rnd() < 0.5 ? 'keydown' : 'keyup', keys[Math.floor(rnd() * keys.length)]);
+    await step([c, d], 1);
+  }
+  const mc = new Map(c.published.map(x => [x[0], x[1]])), mdp = new Map(d.published.map(x => [x[0], x[1]]));
+  let same3 = 0, diff3 = 0;
+  for (const [f, x] of mc) if (mdp.has(f)) (mdp.get(f) === x ? same3++ : diff3++);
+  check(same3 >= 5 && diff3 === 0, `Mega Drive online: RAM checksums match at ${same3} checkpoints, ${diff3} differ`);
+  for (const p of [c, d]) p.click('leaveNet');
 
   /* GitHub Pages path: PeerJS link, invite link, automatic start */
   const h = makePage('pages-host', false, { peer: true, top: true });

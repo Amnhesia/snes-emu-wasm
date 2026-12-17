@@ -56,6 +56,9 @@ static bool env_cb(unsigned cmd, void *data)
     }
     case RETRO_ENVIRONMENT_GET_INPUT_BITMASKS:
         return true;
+    case RETRO_ENVIRONMENT_GET_CAN_DUPE:
+        if (data) *(bool *)data = true;
+        return true;
     case RETRO_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE:
         if (data) *(int *)data = 3;
         return true;
@@ -152,12 +155,25 @@ EMSCRIPTEN_KEEPALIVE int emu_init(void)
     return 1;
 }
 
-EMSCRIPTEN_KEEPALIVE int emu_load(const void *rom, int size)
+/* name: the file name (its extension tells some cores which system it is).
+   Cores that only read games from disk get a copy in the in-memory /tmp. */
+EMSCRIPTEN_KEEPALIVE int emu_load(const void *rom, int size, const char *name)
 {
     struct retro_game_info info;
+    struct retro_system_info sys;
+    static char path[300];
     if (loaded) { retro_unload_game(); loaded = 0; }
     memset(&info, 0, sizeof(info));
-    info.path = "game.sfc";
+    memset(&sys, 0, sizeof(sys));
+    retro_get_system_info(&sys);
+    snprintf(path, sizeof(path), "/tmp/%s", (name && *name && !strchr(name, '/')) ? name : "game.sfc");
+    if (sys.need_fullpath) {
+        FILE *f = fopen(path, "wb");
+        if (!f) return 0;
+        if (fwrite(rom, 1, (size_t)size, f) != (size_t)size) { fclose(f); return 0; }
+        fclose(f);
+    }
+    info.path = path;
     info.data = rom;
     info.size = (size_t)size;
     if (!retro_load_game(&info)) return 0;
