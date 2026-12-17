@@ -191,3 +191,17 @@ EMSCRIPTEN_KEEPALIVE int emu_state_load(const void *buf, int size) { return load
 
 EMSCRIPTEN_KEEPALIVE void *emu_sram_ptr(void) { return loaded ? retro_get_memory_data(RETRO_MEMORY_SAVE_RAM) : NULL; }
 EMSCRIPTEN_KEEPALIVE int emu_sram_size(void) { return loaded ? (int)retro_get_memory_size(RETRO_MEMORY_SAVE_RAM) : 0; }
+
+/* FNV-1a over work RAM: compared between netplay peers to spot a desync. */
+EMSCRIPTEN_KEEPALIVE uint32_t emu_ram_hash(void)
+{
+    const uint8_t *p;
+    size_t n, i;
+    uint32_t h = 2166136261u;
+    if (!loaded) return 0;
+    p = (const uint8_t *)retro_get_memory_data(RETRO_MEMORY_SYSTEM_RAM);
+    n = retro_get_memory_size(RETRO_MEMORY_SYSTEM_RAM);
+    if (!p) return 0;
+    for (i = 0; i < n; i++) { h ^= p[i]; h *= 16777619u; }
+    return h;
+}

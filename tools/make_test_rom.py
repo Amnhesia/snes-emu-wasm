@@ -1,5 +1,7 @@
 """Writes a tiny SNES test ROM (our own code, free to use) for checking the
-emulator: the screen is red, and turns green while any pad button is held.
+emulator: the screen is red, and turns green while any button on pad 1 or 2
+is held. Work RAM $00-$02 count and sum the presses of both pads, so two
+netplay peers fed different inputs end up with different RAM.
 Usage: python3 make_test_rom.py out.sfc"""
 import sys
 
@@ -22,7 +24,11 @@ lda_i(0x0F); sta(0x2100)                 # screen on
 lda_i(0x01); sta(0x4200)                 # auto joypad read
 label('vb'); lda(0x4212); br(0x10, 'vb')            # wait for vblank
 label('ar'); lda(0x4212); emit(0x29, 0x01); br(0xD0, 'ar')  # joypad read done
-lda(0x4219); emit(0x0D, 0x18, 0x42); br(0xF0, 'red')        # any button?
+lda(0x4219); emit(0x0D, 0x18, 0x42)                         # pad 1
+emit(0x0D, 0x1A, 0x42); emit(0x0D, 0x1B, 0x42); br(0xF0, 'red')  # | pad 2
+emit(0xE6, 0x00)                                             # inc $00
+emit(0x18); lda(0x421B); emit(0x65, 0x01, 0x85, 0x01)        # $01 += pad 2 high
+emit(0x18); lda(0x4219); emit(0x65, 0x02, 0x85, 0x02)        # $02 += pad 1 high
 stz(0x2121); lda_i(0xE0); sta(0x2122); lda_i(0x03); sta(0x2122)  # green
 br(0x80, 'novb')
 label('red'); stz(0x2121); lda_i(0x1F); sta(0x2122); stz(0x2122)

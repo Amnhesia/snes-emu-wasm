@@ -47,7 +47,7 @@ done
 # 3) Our glue, compiled as C so its exported names are not mangled.
 emcc -O3 "${INC[@]}" -c "$HERE/src/glue.c" -o "$OBJ/glue.o"
 
-EXPORTS='["_emu_init","_emu_load","_emu_run","_emu_reset","_emu_set_pad","_emu_video_ptr","_emu_video_w","_emu_video_h","_emu_audio_ptr","_emu_audio_frames","_emu_audio_clear","_emu_fps","_emu_sample_rate","_emu_aspect","_emu_state_size","_emu_state_save","_emu_state_load","_emu_sram_ptr","_emu_sram_size","_malloc","_free"]'
+EXPORTS='["_emu_init","_emu_load","_emu_run","_emu_reset","_emu_set_pad","_emu_video_ptr","_emu_video_w","_emu_video_h","_emu_audio_ptr","_emu_audio_frames","_emu_audio_clear","_emu_fps","_emu_sample_rate","_emu_aspect","_emu_state_size","_emu_state_save","_emu_state_load","_emu_sram_ptr","_emu_sram_size","_emu_ram_hash","_malloc","_free"]'
 COMMON=(-O3 "$OBJ/glue.o" "$CORE" "${LRC_OBJ[@]}"
   -sMODULARIZE=1 -sEXPORT_NAME=SnesCore
   -sEXPORTED_FUNCTIONS="$EXPORTS"
