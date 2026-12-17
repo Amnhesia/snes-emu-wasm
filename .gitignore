@@ -1,0 +1,6 @@
+.build/
+node_modules/
+*.sfc
+*.smc
+*.swc
+*.fig
