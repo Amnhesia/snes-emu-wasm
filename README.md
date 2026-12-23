@@ -1,6 +1,6 @@
 # Arcade Retro: emuladores en el navegador
 
-Cinco consolas clásicas que corren en el navegador, con un menú de inicio
+Once consolas clásicas que corren en el navegador, con un menú de inicio
 estilo arcade para elegir consola. Cada una usa un emulador libre de
 [libretro](https://github.com/libretro), tomado de su repositorio en GitHub en
 un commit fijo y compilado a WebAssembly con Emscripten, sin cambios en su
@@ -13,6 +13,12 @@ código:
 | Game Boy y Color | Gambatte | [libretro/Gambatte-libretro](https://github.com/libretro/Gambatte-libretro) | GPL v2 | .gb .gbc |
 | Game Boy Advance | VBA-Next | [libretro/vba-next](https://github.com/libretro/vba-next) | GPL v2 | .gba |
 | Mega Drive, Master System, Game Gear | Genesis Plus GX | [libretro/Genesis-Plus-GX](https://github.com/libretro/Genesis-Plus-GX) | No comercial | .md .gen .smd .bin .sms .gg .sg |
+| PC Engine / TurboGrafx-16 | Beetle PCE Fast (Mednafen) | [libretro/beetle-pce-fast-libretro](https://github.com/libretro/beetle-pce-fast-libretro) | GPL v2 | .pce |
+| Atari 2600 | Stella 2014 | [libretro/stella2014-libretro](https://github.com/libretro/stella2014-libretro) | GPL v2 | .a26 |
+| Atari 7800 | ProSystem | [libretro/prosystem-libretro](https://github.com/libretro/prosystem-libretro) | GPL v2 | .a78 |
+| Neo Geo Pocket y Color | Beetle NeoPop (Mednafen) | [libretro/beetle-ngp-libretro](https://github.com/libretro/beetle-ngp-libretro) | GPL v2 | .ngp .ngc |
+| WonderSwan y Color | Beetle Cygne (Mednafen) | [libretro/beetle-wswan-libretro](https://github.com/libretro/beetle-wswan-libretro) | GPL v2 | .ws .wsc |
+| Virtual Boy | Beetle VB (Mednafen) | [libretro/beetle-vb-libretro](https://github.com/libretro/beetle-vb-libretro) | GPL v2 | .vb .vboy |
 
 Encima hay una página propia con pantalla, sonido, teclado configurable, mandos
 (Gamepad API), botones táctiles, cuatro ranuras de estado con miniatura,
@@ -30,7 +36,7 @@ archivo nunca sale del navegador.
 | --- | --- |
 | `src/glue.c` | Frontend libretro mínimo en C que expone `emu_*` a JavaScript (el mismo para todas las consolas) |
 | `web/index.html`, `web/app.js` | La página: menú de inicio, video en canvas, audio con Web Audio, controles, guardados, multijugador |
-| `web/cores/<id>.js`, `.wasm` | Cada emulador compilado a WebAssembly (`snes`, `nes`, `gb`, `gba`, `md`); se cargan solo cuando eliges esa consola |
+| `web/cores/<id>.js`, `.wasm` | Cada emulador compilado a WebAssembly (`snes`, `nes`, `gb`, `gba`, `md`, `pce`, `a26`, `a78`, `ngp`, `ws`, `vb`); se cargan solo cuando eliges esa consola |
 | `web/cores/<id>-asmjs.js` | El mismo emulador en JavaScript puro, por si el navegador bloquea WebAssembly |
 | `web/licenses/<id>.txt` | Licencia de cada emulador |
 | `web/peerjs.min.js` | [PeerJS](https://peerjs.com) 1.5.5 (MIT), para el juego en línea fuera de claude.ai |
@@ -62,9 +68,10 @@ python3 -m http.server -d web 8080
 ```bash
 mkdir -p /tmp/roms
 python3 tools/make_test_rom.py /tmp/roms/test.sfc
-python3 tools/make_test_roms.py /tmp/roms          # test.nes, test.gb, test.gba, test.md
-for c in snes:sfc nes:nes gb:gb gba:gba md:md; do
-  node tests/node_test.cjs web/cores/${c%%:*}.js /tmp/roms/test.${c##*:}
+python3 tools/make_test_roms.py /tmp/roms          # una ROM de prueba por consola
+for c in snes:sfc nes:nes gb:gb gba:gba md:md pce:pce a26:a26 a78:a78 ws:ws ngp:ngp vb:vb; do
+  node tests/node_test.cjs web/cores/${c%%:*}.js /tmp/roms/test.${c##*:}       # arranque, botones, estados
+  node tests/rollback_test.cjs web/cores/${c%%:*}.js /tmp/roms/test.${c##*:}   # volver atrás da lo mismo
 done
 node tests/page_test.cjs web /tmp/roms
 ```
@@ -86,7 +93,8 @@ son L / X / R.
 
 El primer mando conectado es el jugador 1 y el segundo, el jugador 2. En el
 menú de inicio, la cruceta del mando y las flechas mueven entre consolas y A o
-Enter elige. Game Boy y Game Boy Advance tienen un solo mando: en línea, el
+Enter elige. Game Boy, Game Boy Advance, Neo Geo Pocket, WonderSwan y Virtual
+Boy tienen un solo mando: en línea, el
 jugador 1 controla el juego y el otro ve la misma partida.
 
 Atajos: P pausa, Tab (mantener) avance rápido, F2 guardar estado, F4 cargar
@@ -117,14 +125,28 @@ Pasos:
    desactivar y usar el botón **Empezar partida**). Ambos reinician el juego
    desde cero, sin la partida guardada de la batería.
 
-Cómo se mantiene la sincronía: cada cuadro se ejecuta solo cuando están los
-botones de los dos jugadores para ese cuadro (lockstep con un retraso de
-entrada configurable, 5 cuadros por defecto). Cada jugador publica sus últimos
-40 cuadros de botones, así que una actualización perdida se recupera con la
-siguiente. Cada 120 cuadros se compara una suma de la RAM y, si difiere, la
-página avisa. Durante la partida en línea se desactivan los estados, la pausa y
-el avance rápido. Si el otro jugador desaparece más de 6 segundos, la partida
-sigue en modo local.
+Cómo funciona sin esperas (rollback): la consola de cada jugador no espera
+los botones del otro. Corre cada cuadro con lo que pulsas tú y, para tu amigo,
+los últimos botones que llegaron. Antes de cada cuadro guarda el estado; si
+después llegan los botones reales y no coinciden con lo supuesto, vuelve a ese
+cuadro y repite los siguientes con los botones correctos (como mucho 10
+cuadros). Por eso tus botones responden al instante, y lo de tu amigo se
+corrige solo cuando hace falta. Un retardo de entrada pequeño (automático
+según el ping, de 1 a 8 cuadros) reduce las correcciones en conexiones lentas.
+Cada jugador publica sus últimos 40 cuadros de botones, así que un mensaje
+perdido se recupera con el siguiente. Cada 120 cuadros confirmados se compara
+una suma de la RAM y, si difiere, la página avisa. Si un jugador va adelantado,
+cede un cuadro de vez en cuando para que los dos vayan al mismo ritmo.
+
+Para que volver atrás dé exactamente lo mismo en los dos equipos, antes de cada
+cuadro el estado se guarda y se vuelve a cargar (algunos núcleos guardan
+contadores fuera de sus estados), y en línea solo viajan los botones que tiene
+cada consola. `tests/rollback_test.cjs` comprueba esto en las once.
+
+Durante la partida en línea se desactivan los estados, la pausa y el avance
+rápido. Si el otro jugador desaparece más de 6 segundos, la partida sigue en
+modo local. Fuera de claude.ai la conexión de PeerJS usa un canal sin orden
+para que un paquete perdido no retrase a los siguientes.
 
 ## GitHub Pages
 
@@ -142,7 +164,7 @@ funciona si el repositorio es público.
 
 Cada emulador conserva su licencia, cuyo texto completo está en
 `web/licenses/`: Snes9x y Genesis Plus GX son gratis solo para uso no
-comercial; FCEUmm, Gambatte y VBA-Next son GPL v2 (su código fuente está en los
+comercial; los demás son GPL v2 (su código fuente está en los
 repositorios enlazados arriba, en el commit que fija `build.sh`). Respeta esas
 licencias si distribuyes este proyecto. PeerJS es MIT; su licencia está en
 `web/peerjs-LICENSE.txt`.

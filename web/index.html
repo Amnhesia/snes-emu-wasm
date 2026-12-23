@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Arcade Retro</title>
-<meta name="claude:search" content="Arcade Retro: emuladores de consolas clásicas que corren en el navegador con WebAssembly. Un menú de inicio estilo arcade con cielo de estrellas, sol retro y cuadrícula de neón para elegir entre Super Nintendo, NES, Game Boy y Game Boy Color, Game Boy Advance y Mega Drive o Master System. Cada consola usa un emulador libre de libretro (Snes9x, FCEUmm, Gambatte, VBA-Next, Genesis Plus GX). Cargas tu propio archivo de juego y se reconoce la consola sola. Se juega con teclado, mando o botones táctiles, solo, con dos jugadores en el mismo equipo o en línea con un amigo. Tiene estados de guardado, biblioteca de juegos recientes y controles que se pueden cambiar.">
+<meta name="claude:search" content="Arcade Retro: emuladores de once consolas clásicas que corren en el navegador con WebAssembly. Un menú de inicio estilo arcade con cielo de estrellas, sol retro y cuadrícula de neón para elegir entre Super Nintendo, NES, Game Boy y Color, Game Boy Advance, Mega Drive y Master System, PC Engine, Atari 2600, Atari 7800, Neo Geo Pocket, WonderSwan y Virtual Boy. Cada consola usa un emulador libre de libretro. Cargas tu propio archivo de juego y se reconoce la consola sola. Se juega con teclado, mando o botones táctiles, solo, con dos jugadores en el mismo equipo o en línea con un amigo sin esperas, gracias a predicción y corrección de jugadas. Tiene estados de guardado, biblioteca de juegos recientes y controles que se pueden cambiar.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700&family=Silkscreen&display=swap">
 <style>
@@ -213,6 +213,25 @@ pre{overflow-x:auto;font-size:12px;background:var(--panel);padding:12px;border-r
 .rg small{color:var(--muted);font-size:13px}
 .rg:hover,.rg:focus-visible{box-shadow:0 0 0 3px var(--c)}
 .homefoot{color:var(--muted);font-size:14px;border-top:1px solid var(--line);padding-top:16px}
+
+/* online lobby */
+.steps{list-style:none;margin:12px 0;padding:0;display:grid;grid-template-columns:repeat(3,1fr);gap:6px;counter-reset:st}
+.steps li{counter-increment:st;font-size:13px;line-height:1.25;color:var(--muted);background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 8px 8px 34px;position:relative}
+.steps li::before{content:counter(st);position:absolute;left:8px;top:8px;width:20px;height:20px;border-radius:50%;display:grid;place-items:center;font:12px/1 Silkscreen,monospace;background:var(--line);color:var(--ink)}
+.steps li.now{border-color:var(--acc);color:var(--ink);box-shadow:0 0 0 2px var(--acc)}
+.steps li.now::before{background:var(--acc);color:var(--acc-ink)}
+.steps li.done{color:var(--ink)}
+.steps li.done::before{content:"✓";background:var(--ok);color:#fff}
+.player .ready{font-size:12px;font-weight:500;color:var(--ok);border:1px solid currentColor;border-radius:999px;padding:2px 8px}
+.player.wait{border-style:dashed}
+.conn{display:flex;align-items:center;gap:10px;margin-top:12px;font-size:14px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.sig{display:inline-flex;align-items:flex-end;gap:2px;height:16px;flex:none}
+.sig i{width:4px;background:var(--line);border-radius:1px}
+.sig i:nth-child(1){height:5px}.sig i:nth-child(2){height:8px}.sig i:nth-child(3){height:12px}.sig i:nth-child(4){height:16px}
+.sig.q1 i:nth-child(-n+1),.sig.q2 i:nth-child(-n+2){background:var(--bad)}
+.sig.q2 i:nth-child(-n+2){background:#d79b16}
+.sig.q3 i:nth-child(-n+3),.sig.q4 i{background:var(--ok)}
+.hon input{background:#fff;color:#111;border:0}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style>
 </head>
@@ -221,11 +240,11 @@ pre{overflow-x:auto;font-size:12px;background:var(--panel);padding:12px;border-r
   <section class="hero" aria-labelledby="heroTitle">
     <div class="stars" aria-hidden="true"></div><div class="stars b" aria-hidden="true"></div>
     <div class="sun" aria-hidden="true"></div><div class="floor" aria-hidden="true"></div>
-    <div class="hud" aria-hidden="true"><span><b>1UP</b> 000000</span><span>CONSOLAS <i>05</i></span></div>
+    <div class="hud" aria-hidden="true"><span><b>1UP</b> 000000</span><span>CONSOLAS <i>11</i></span></div>
     <div class="hero-in">
       <p class="kicker">Emuladores de código abierto en tu navegador</p>
       <h1 class="title" id="heroTitle">Arcade<br>Retro</h1>
-      <p class="sub">Super Nintendo, NES, Game Boy, Game Boy Advance y Mega Drive, compilados a WebAssembly. Tus juegos nunca salen de tu navegador.</p>
+      <p class="sub">Once consolas, de Atari a Game Boy Advance, con emuladores libres compilados a WebAssembly. Tus juegos nunca salen de tu navegador.</p>
       <button class="start" id="startBtn"><span>▶ Pulsa Start</span></button>
     </div>
   </section>
@@ -241,13 +260,14 @@ pre{overflow-x:auto;font-size:12px;background:var(--panel);padding:12px;border-r
       </div>
       <div class="hon">
         <b>Jugar con un amigo</b>
-        <p style="margin:0">Crea una sala, pásale el enlace y jueguen cada uno desde su casa. O compartan teclado y mandos en el mismo equipo.</p>
-        <div class="inline"><button id="hOnline">Jugar en línea</button></div>
+        <p style="margin:0">Cada uno desde su casa y sin esperas: tus botones responden al instante. También pueden compartir teclado y mandos en el mismo equipo.</p>
+        <div class="inline"><button id="hOnline">Crear sala</button></div>
+        <div class="inline"><input type="text" id="hJoinCode" maxlength="6" placeholder="Código de tu amigo" aria-label="Código de sala" autocapitalize="characters"><button id="hJoin">Unirme</button></div>
       </div>
     </div>
     <h2>Seguir jugando</h2>
     <div class="recent" id="recent"></div>
-    <p class="homefoot">No incluye juegos: usa copias de juegos que te pertenezcan. Los emuladores son Snes9x, FCEUmm, Gambatte, VBA-Next y Genesis Plus GX, todos de código abierto y tomados de sus repositorios en GitHub. Sus licencias están en la pestaña Info de cada consola.</p>
+    <p class="homefoot">No incluye juegos: usa copias de juegos que te pertenezcan. Los once emuladores son de código abierto y salen de los repositorios de libretro en GitHub. Sus licencias están en la pestaña Info de cada consola.</p>
   </section>
 </div>
 
@@ -327,11 +347,15 @@ pre{overflow-x:auto;font-size:12px;background:var(--panel);padding:12px;border-r
             <div class="inline"><input type="text" id="joinCode" maxlength="6" placeholder="Código" aria-label="Código de sala" autocapitalize="characters"><button id="joinBtn">Unirme</button></div>
           </div>
           <div id="netRoom" hidden>
-            <div class="code"><span id="roomCode"></span><button id="copyCode">Copiar enlace</button></div>
-            <div class="players" id="netPlayers" style="margin-top:12px"></div>
+            <div class="code"><span id="roomCode"></span><span class="inline"><button id="copyCode">Copiar enlace</button><button id="shareCode" hidden>Compartir</button></span></div>
+            <ol class="steps" aria-label="Pasos">
+              <li id="ns1">Tu amigo entra</li><li id="ns2">Los dos cargan el mismo juego</li><li id="ns3">¡A jugar!</li>
+            </ol>
+            <div class="players" id="netPlayers"></div>
+            <div class="conn"><span class="sig" id="netSig" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span id="netPing">Sin conectar todavía</span></div>
             <div class="field" id="delayField" style="margin-top:12px">
-              <label for="delay">Retardo de entrada (más alto aguanta mejor una conexión lenta)</label>
-              <select id="delay"><option value="3">3 cuadros</option><option value="4">4 cuadros</option><option value="5" selected>5 cuadros</option><option value="6">6 cuadros</option><option value="8">8 cuadros</option><option value="10">10 cuadros</option></select>
+              <label for="delay">Retardo de entrada</label>
+              <select id="delay"><option value="auto" selected>Automático, según la conexión</option><option value="0">0 cuadros</option><option value="1">1 cuadro</option><option value="2">2 cuadros</option><option value="3">3 cuadros</option><option value="4">4 cuadros</option><option value="6">6 cuadros</option><option value="8">8 cuadros</option></select>
             </div>
             <p id="netStatus" class="note"></p>
             <p id="netOne" class="note"></p>
@@ -340,7 +364,9 @@ pre{overflow-x:auto;font-size:12px;background:var(--panel);padding:12px;border-r
           </div>
           <p class="note" id="netAvail" style="margin-top:14px"></p>
           <details><summary>Cómo funciona</summary>
-            <p class="note">Crea la sala y pásale el enlace a tu amigo: al abrirlo entra solo a tu sala. Cada jugador carga su propia copia de la misma ROM; nunca se envía el juego, solo los botones que pulsa cada uno. En cuanto los dos tienen el mismo juego, la partida empieza sola. Quien crea la sala es el jugador 1. La partida empieza desde cero, sin la partida de la pila, y los estados guardados se desactivan mientras juegan en línea.</p>
+            <p class="note">Crea la sala y pásale el enlace a tu amigo: al abrirlo entra solo a tu sala. Cada jugador carga su propia copia de la misma ROM; nunca se envía el juego, solo los botones que pulsa cada uno. En cuanto los dos tienen el mismo juego, la partida empieza sola. Quien crea la sala es el jugador 1.</p>
+            <p class="note">Sin esperas: tu consola no espera los botones de tu amigo. Mientras llegan, supone que sigue pulsando lo mismo; si se equivocó, vuelve unos cuadros atrás y los repite con lo que pulsó de verdad, en milésimas de segundo. Con una conexión lenta puedes subir el retardo de entrada para que haya menos correcciones.</p>
+            <p class="note">La partida empieza desde cero, sin la partida de la pila, y los estados guardados se desactivan mientras juegan en línea.</p>
             <p class="note" id="netHow"></p>
           </details>
         </div>

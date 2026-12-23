@@ -20,6 +20,12 @@ CORES=(
   "gb|https://github.com/libretro/Gambatte-libretro.git|c29be25df4e65241cb91830f138e2ef93a4cbdbd|Makefile.libretro|gambatte_libretro_emscripten.bc|COPYING|CoreGb"
   "gba|https://github.com/libretro/vba-next.git|3368846492beb2632d8d6b013582abb3b720689e|Makefile.libretro|vba_next_libretro_emscripten.bc|LICENSE|CoreGba|libretro-common/memalign.c"
   "md|https://github.com/libretro/Genesis-Plus-GX.git|51348f65738b0c75f4b8b4488fbc67645e3769af|Makefile.libretro|genesis_plus_gx_libretro_emscripten.bc|LICENSE.txt|CoreMd"
+  "pce|https://github.com/libretro/beetle-pce-fast-libretro.git|2e08e70fdb558ad865b738d48ffab5b03c4716e7|Makefile|mednafen_pce_fast_libretro_emscripten.bc|COPYING|CorePce"
+  "a26|https://github.com/libretro/stella2014-libretro.git|7d1361e407e63f29e52892655069e5fb4096e691|Makefile|stella2014_libretro_emscripten.bc|stella/license.txt|CoreA26"
+  "a78|https://github.com/libretro/prosystem-libretro.git|8a88014287c7a01cd568067e5a557d0a2b2a051f|Makefile|prosystem_libretro_emscripten.bc|License.txt|CoreA78"
+  "ngp|https://github.com/libretro/beetle-ngp-libretro.git|a50d5ac288a81f2104ddf43195a4efdd15c72227|Makefile|mednafen_ngp_libretro_emscripten.bc|COPYING|CoreNgp"
+  "ws|https://github.com/libretro/beetle-wswan-libretro.git|4b01295838ea89e3f1355bbe4cb5cf98aa6108cd|Makefile|mednafen_wswan_libretro_emscripten.bc|COPYING|CoreWs"
+  "vb|https://github.com/libretro/beetle-vb-libretro.git|3d8052cfee21bf3987545edc684c37f150155d4f|Makefile|mednafen_vb_libretro_emscripten.bc|COPYING|CoreVb"
 )
 WANT=("$@")
 

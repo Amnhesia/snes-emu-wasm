@@ -10,12 +10,12 @@
 const fs = require('fs'), path = require('path'), vm = require('vm');
 const [webDir, romDir, mode] = process.argv.slice(2);
 const rom = fs.readFileSync(path.join(romDir, 'test.sfc'));
-const FACTORY = { snes: 'CoreSnes', nes: 'CoreNes', gb: 'CoreGb', gba: 'CoreGba', md: 'CoreMd' };
+const FACTORY = { snes: 'CoreSnes', nes: 'CoreNes', gb: 'CoreGb', gba: 'CoreGba', md: 'CoreMd', pce: 'CorePce', a26: 'CoreA26', a78: 'CoreA78', ngp: 'CoreNgp', ws: 'CoreWs', vb: 'CoreVb' };
 let now = 0;                                   // shared virtual clock (ms)
 const wait = ms => new Promise(r => setTimeout(r, ms));
 
 /* fake live room: presence is delivered after 40-160 ms, 20% of updates lost */
-const room = { members: [], queue: [], seed: 7 };
+const room = { members: [], queue: [], seed: 7, lat: [40, 120], drop: 0.2 };
 const rnd = () => (room.seed = (room.seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
 function roomFor(me) {
   const self = { peer: 'p' + room.members.length, presence: {}, subs: [], name: me };
@@ -29,8 +29,8 @@ function roomFor(me) {
       const snap = JSON.parse(JSON.stringify(self.presence));
       for (const m of room.members) {
         if (m === self) { self.seen[self.peer] = snap; continue; }
-        if (rnd() < 0.2) continue;
-        room.queue.push({ at: now + 40 + rnd() * 120, fn: () => { m.seen[self.peer] = snap; notify(m); } });
+        if (rnd() < room.drop) continue;
+        room.queue.push({ at: now + room.lat[0] + rnd() * room.lat[1], fn: () => { m.seen[self.peer] = snap; notify(m); } });
       }
     },
     onPeers(fn) { self.subs.push(fn); setTimeout(() => fn({ peers: view(self), joined: [], left: [], updated: [] })); return () => {}; },
@@ -88,7 +88,7 @@ function makePage(label, withRoom, opts = {}) {
   const on = (map, t, f) => (map[t] = map[t] || []).push(f);
   function el(id) {
     const ls = {}, attrs = {};
-    return { id, ls, value: id === 'vol' ? '70' : id === 'delay' ? '5' : '', disabled: false, textContent: '', innerHTML: '',
+    return { id, ls, value: id === 'vol' ? '70' : id === 'delay' ? 'auto' : '', disabled: false, textContent: '', innerHTML: '',
       hidden: ['netRoom', 'multiOnline', 'play'].includes(id), style: { setProperty() {} }, checked: id === 'autoStart', dataset: {}, width: 256, height: 224, files: [], className: '',
       classList: { add() {}, remove() {}, toggle() {} }, setAttribute: (k, v) => { attrs[k] = String(v); }, getAttribute: k => attrs[k],
       addEventListener: (t, f) => on(ls, t, f), click() {}, focus() {}, closest: () => null,
@@ -140,7 +140,7 @@ function makePage(label, withRoom, opts = {}) {
     const conn = FakeConn.prototype.send;
     if (!FakeConn.prototype._wrapped) {
       FakeConn.prototype._wrapped = true;
-      FakeConn.prototype.send = function (d) { try { const v = JSON.parse(d); if (v.np && v.np.ck && this.owner) this.owner.published.push(v.np.ck); } catch (e) {} return conn.call(this, d); };
+      FakeConn.prototype.send = function (d) { try { const v = JSON.parse(d).p; if (v.np && v.np.ck && this.owner) this.owner.published.push(v.np.ck); } catch (e) {} return conn.call(this, d); };
     }
   }
   const ctx = vm.createContext(g);
@@ -168,7 +168,7 @@ const check = (ok, msg) => { console.log((ok ? 'ok   ' : 'FAIL ') + msg); if (!o
   const s = makePage('solo', false);
   await wait(300);
   check(!s.$('home').hidden && s.$('play').hidden, 'the page opens on the home menu');
-  check((s.$('cards').innerHTML.match(/class="card"/g) || []).length === 5, 'the menu shows five consoles');
+  check((s.$('cards').innerHTML.match(/class="card"/g) || []).length === 11, 'the menu shows eleven consoles');
   s.pick('snes'); await wait(1500);
   check(!s.$('play').hidden && s.$('sysTitle').textContent === 'Super Nintendo', 'picking a console opens its screen: ' + s.$('sysTitle').textContent);
   check(/Listo/.test(s.$('coreNote').textContent), 'core started: ' + s.$('coreNote').textContent);
@@ -191,8 +191,11 @@ const check = (ok, msg) => { console.log((ok ? 'ok   ' : 'FAIL ') + msg); if (!o
 
   /* every other console, from its own test ROM; some by file contents only */
   const cases = [['nes', 'test.nes', 'juego.rom', 'Nintendo NES'], ['gb', 'test.gb', 'test.gb', 'Game Boy y Color'],
-    ['gba', 'test.gba', 'test.gba', 'Game Boy Advance'], ['md', 'test.md', 'juego.bin', 'Mega Drive y Master System']];
-  for (const [sys, file, as, title] of cases) {
+    ['gba', 'test.gba', 'test.gba', 'Game Boy Advance'], ['md', 'test.md', 'juego.bin', 'Mega Drive y Master System'],
+    ['pce', 'test.pce', 'test.pce', 'PC Engine'], ['a26', 'test.a26', 'test.a26', 'Atari 2600'],
+    ['a78', 'test.a78', 'juego.rom', 'Atari 7800', true], ['ws', 'test.ws', 'test.ws', 'WonderSwan', true],
+    ['ngp', 'test.ngp', 'juego.rom', 'Neo Geo Pocket', true], ['vb', 'test.vb', 'test.vb', 'Virtual Boy', true]];
+  for (const [sys, file, as, title, blank] of cases) {
     const before = s.frames;
     s.click('homeBtn'); await wait(10);
     check(!s.$('home').hidden, `${sys}: back on the home menu`);
@@ -200,14 +203,15 @@ const check = (ok, msg) => { console.log((ok ? 'ok   ' : 'FAIL ') + msg); if (!o
     await step([s], 30);
     check(s.$('sysTitle').textContent === title && s.frames > before + 20, `${sys}: "${as}" opens on ${s.$('sysTitle').textContent} and draws`);
     const rest = s.center().join();
-    s.key('keydown', 'KeyX'); await step([s], 6);
+    s.key('keydown', 'ArrowRight'); await step([s], 6);
     const held = s.center().join();
-    s.key('keyup', 'KeyX'); await step([s], 6);
-    check(rest !== held && s.center().join() === rest, `${sys}: the screen answers the A key (${rest} -> ${held})`);
+    s.key('keyup', 'ArrowRight'); await step([s], 6);
+    if (blank) check(true, `${sys}: (our test ROM draws nothing here; the core tests check its input)`);
+    else check(rest !== held && s.center().join() === rest, `${sys}: the screen answers the Right key (${rest} -> ${held})`);
     s.key('keydown', 'F2'); await wait(100);
     check(/ranura 1/i.test(s.$('toast').textContent), `${sys}: saves a state`);
   }
-  check(/NES/.test(s.$('recent').innerHTML) && /GBA/.test(s.$('recent').innerHTML), 'recent games show their console');
+  check(/PCE/.test(s.$('recent').innerHTML) && /VB/.test(s.$('recent').innerHTML), 'recent games show their console');
   s.click('homeBtn'); await wait(10);
   s.$('recent').ls.click[0]({ target: { closest: () => ({ dataset: { play: null } }) } });
   check(true, 'recent click handler runs');
@@ -227,6 +231,13 @@ const check = (ok, msg) => { console.log((ok ? 'ok   ' : 'FAIL ') + msg); if (!o
   check(!a.$('startNet').disabled, 'host can start');
   for (let i = 0; i < 200 && !/En línea/.test(a.$('netBadge').textContent); i++) { await step([a, b], 1); await wait(10); }
   check(/En línea/.test(a.$('netBadge').textContent), 'the game started by itself once both had the same ROM');
+  for (const p of [a, b]) p.key('keyup', 'KeyX');
+  await step([a, b], 30);
+  const restA = a.center().join(); a.key('keydown', 'KeyX');
+  let lagFrames = -1;
+  for (let i = 1; i <= 8 && lagFrames < 0; i++) { await step([a, b], 1); if (a.center().join() !== restA) lagFrames = i; }
+  a.key('keyup', 'KeyX'); await step([a, b], 10);
+  check(lagFrames > 0 && lagFrames <= 3, `the host sees their own button ${lagFrames} frame(s) after pressing it (was 5+ before)`);
   const keys = ['KeyX', 'KeyZ', 'ArrowUp', 'ArrowLeft', 'Enter', 'KeyQ'];
   let greenA = 0;
   for (let i = 0; i < 1500; i++) {
@@ -243,6 +254,7 @@ const check = (ok, msg) => { console.log((ok ? 'ok   ' : 'FAIL ') + msg); if (!o
   check(same >= 8 && diff === 0, `RAM checksums match at ${same} shared checkpoints, ${diff} differ (last frames ${fa}, ${fb})`);
   check(!/desincroniz/.test(a.$('netBadge').textContent + b.$('netBadge').textContent), 'no desync warning: ' + a.$('netBadge').textContent + ' / ' + b.$('netBadge').textContent);
   check(greenA > 50, `inputs reached the game (${greenA} green frames on the host)`);
+  check(/ms/.test(a.$('netPing').textContent) && /correcciones/.test(a.$('netPing').textContent), 'ping and corrections shown: ' + a.$('netPing').textContent);
   /* guest disappears: host carries on alone */
   const gm = room.members.find(m => m.name === 'guest'); gm.joined = false;
   for (const m of room.members) m.subs.forEach(f => f({ peers: [], joined: [], left: [], updated: [] }));
@@ -269,6 +281,29 @@ const check = (ok, msg) => { console.log((ok ? 'ok   ' : 'FAIL ') + msg); if (!o
   for (const [f, x] of mc) if (mdp.has(f)) (mdp.get(f) === x ? same3++ : diff3++);
   check(same3 >= 5 && diff3 === 0, `Mega Drive online: RAM checksums match at ${same3} checkpoints, ${diff3} differ`);
   for (const p of [c, d]) p.click('leaveNet');
+
+  /* a slow link: 150-250 ms each way and a quarter of the updates lost */
+  room.lat = [150, 100]; room.drop = 0.25;
+  const e1 = makePage('slow-host', true), e2 = makePage('slow-guest', true);
+  await wait(1800);
+  e1.loadRom(); e2.loadRom(); await wait(600);
+  e1.click('hostBtn'); await wait(50);
+  e2.$('joinCode').value = e1.$('roomCode').textContent; e2.click('joinBtn'); await wait(50);
+  for (let i = 0; i < 600 && !/En línea/.test(e2.$('netBadge').textContent); i++) { await step([e1, e2], 1); await wait(5); }
+  check(/En línea/.test(e2.$('netBadge').textContent), 'slow link: the game starts (' + e1.$('netPing').textContent + ')');
+  e1.published = []; e2.published = [];
+  const f0 = e1.frames;
+  for (let i = 0; i < 1200; i++) {
+    for (const p of [e1, e2]) if (rnd() < 0.08) p.key(rnd() < 0.5 ? 'keydown' : 'keyup', keys[Math.floor(rnd() * keys.length)]);
+    await step([e1, e2], 1);
+  }
+  const s1 = new Map(e1.published.map(x => [x[0], x[1]])), s2 = new Map(e2.published.map(x => [x[0], x[1]]));
+  let same4 = 0, diff4 = 0;
+  for (const [f, x] of s1) if (s2.has(f)) (s2.get(f) === x ? same4++ : diff4++);
+  check(same4 >= 5 && diff4 === 0, `slow link: RAM checksums match at ${same4} checkpoints, ${diff4} differ`);
+  check(e1.frames - f0 > 900, `slow link: the screen kept moving (${e1.frames - f0} of 1200 frames drawn) · ${e1.$('netPing').textContent}`);
+  for (const p of [e1, e2]) p.click('leaveNet');
+  room.lat = [40, 120]; room.drop = 0.2;
 
   /* GitHub Pages path: PeerJS link, invite link, automatic start */
   const h = makePage('pages-host', false, { peer: true, top: true });

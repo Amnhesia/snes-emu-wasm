@@ -15,3 +15,12 @@ node_modules/
 *.sms
 *.gg
 *.bin
+*.pce
+*.a26
+*.a78
+*.ngp
+*.ngc
+*.ws
+*.wsc
+*.vb
+*.vboy

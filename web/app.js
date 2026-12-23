@@ -33,7 +33,25 @@ const SYSTEMS = {
     order: ['A', 'B', 'L', 'R', 'START', 'SELECT'], btn: { A: 'A', B: 'B', L: 'L', R: 'R', START: 'Start', SELECT: 'Select' } },
   md: { name: 'Mega Drive y Master System', short: 'MD · SMS · GG', year: 1988, maker: 'Sega', core: 'Genesis Plus GX', repo: 'libretro/Genesis-Plus-GX', lic: 'licencia no comercial',
     color: '#22b5e5', exts: ['md', 'gen', 'smd', 'sms', 'gg', 'sg', 'bin'], factory: 'CoreMd', pads: 2, ar: 4 / 3,
-    order: ['Y', 'B', 'A', 'L', 'X', 'R', 'START', 'SELECT'], btn: { Y: 'A', B: 'B', A: 'C', L: 'X', X: 'Y', R: 'Z', START: 'Start', SELECT: 'Mode' } }
+    order: ['Y', 'B', 'A', 'L', 'X', 'R', 'START', 'SELECT'], btn: { Y: 'A', B: 'B', A: 'C', L: 'X', X: 'Y', R: 'Z', START: 'Start', SELECT: 'Mode' } },
+  pce: { name: 'PC Engine', short: 'PCE', year: 1987, maker: 'NEC y Hudson', core: 'Beetle PCE Fast', repo: 'libretro/beetle-pce-fast-libretro', lic: 'GPL v2',
+    color: '#f2793d', exts: ['pce'], factory: 'CorePce', pads: 2, ar: 4 / 3,
+    order: ['A', 'B', 'START', 'SELECT'], btn: { A: 'I', B: 'II', START: 'Run', SELECT: 'Select' } },
+  a26: { name: 'Atari 2600', short: '2600', year: 1977, maker: 'Atari', core: 'Stella 2014', repo: 'libretro/stella2014-libretro', lic: 'GPL v2',
+    color: '#c8803a', exts: ['a26'], factory: 'CoreA26', pads: 2, ar: 4 / 3,
+    order: ['B', 'START', 'SELECT'], btn: { B: 'Disparo', START: 'Reset', SELECT: 'Select' } },
+  a78: { name: 'Atari 7800', short: '7800', year: 1986, maker: 'Atari', core: 'ProSystem', repo: 'libretro/prosystem-libretro', lic: 'GPL v2',
+    color: '#d94f8a', exts: ['a78'], factory: 'CoreA78', pads: 2, ar: 4 / 3,
+    order: ['B', 'A', 'START', 'SELECT', 'X'], btn: { B: '1', A: '2', START: 'Pausa', SELECT: 'Select', X: 'Reset' } },
+  ngp: { name: 'Neo Geo Pocket', short: 'NGP', year: 1998, maker: 'SNK', core: 'Beetle NeoPop', repo: 'libretro/beetle-ngp-libretro', lic: 'GPL v2',
+    color: '#3fbf9f', exts: ['ngp', 'ngc'], factory: 'CoreNgp', pads: 1, ar: 160 / 152,
+    order: ['B', 'A', 'START'], btn: { B: 'A', A: 'B', START: 'Option' } },
+  ws: { name: 'WonderSwan', short: 'WS · WSC', year: 1999, maker: 'Bandai', core: 'Beetle Cygne', repo: 'libretro/beetle-wswan-libretro', lic: 'GPL v2',
+    color: '#e0b03a', exts: ['ws', 'wsc'], factory: 'CoreWs', pads: 1, ar: 224 / 144,
+    order: ['A', 'B', 'START'], btn: { A: 'A', B: 'B', START: 'Start' } },
+  vb: { name: 'Virtual Boy', short: 'VB', year: 1995, maker: 'Nintendo', core: 'Beetle VB', repo: 'libretro/beetle-vb-libretro', lic: 'GPL v2',
+    color: '#e5322d', exts: ['vb', 'vboy'], factory: 'CoreVb', pads: 1, ar: 384 / 224,
+    order: ['A', 'B', 'L', 'R', 'START', 'SELECT'], btn: { A: 'A', B: 'B', L: 'L', R: 'R', START: 'Start', SELECT: 'Select' } }
 };
 const SYS_IDS = Object.keys(SYSTEMS);
 const ALL_EXTS = [...new Set(SYS_IDS.flatMap(id => SYSTEMS[id].exts))];
@@ -47,6 +65,8 @@ function detectSys(name, b) {
   if (b.length > 16 && at(0, [78, 69, 83, 26])) return 'nes';
   if (b.length > 0x108 && at(0x104, [0xce, 0xed, 0x66, 0x66])) return 'gb';
   if (b.length > 0xc0 && at(4, [0x24, 0xff, 0xae, 0x51])) return 'gba';
+  if (b.length > 0x80 && at(1, [65, 84, 65, 82, 73, 55, 56, 48, 48])) return 'a78';
+  if (b.length > 0x40 && (at(0, [67, 79, 80, 89, 82, 73, 71, 72, 84]) || at(0, [32, 76, 73, 67, 69, 78, 83, 69, 68]))) return 'ngp';
   if (ext === 'bin') return 'snes';
   return null;
 }
@@ -56,6 +76,12 @@ const ART = {
   nes: '<svg viewBox="0 0 120 72" aria-hidden="true"><rect x="6" y="18" width="108" height="38" rx="4" fill="#cfcdd3"/><rect x="12" y="24" width="96" height="26" rx="2" fill="#26242b"/><path d="M20 34h6v-6h6v6h6v6h-6v6h-6v-6h-6z" fill="#6b6875"/><rect x="48" y="35" width="9" height="4" rx="2" fill="#cfcdd3"/><rect x="61" y="35" width="9" height="4" rx="2" fill="#cfcdd3"/><circle cx="84" cy="38" r="6" fill="#d2283c"/><circle cx="99" cy="38" r="6" fill="#d2283c"/></svg>',
   gb: '<svg viewBox="0 0 120 72" aria-hidden="true"><path d="M42 3h36a4 4 0 0 1 4 4v53a10 10 0 0 1-10 10H42a4 4 0 0 1-4-4V7a4 4 0 0 1 4-4z" fill="#c9c7c0"/><rect x="43" y="8" width="34" height="28" rx="2" fill="#5a5a6a"/><rect x="49" y="12" width="22" height="20" fill="#9bbc0f"/><path d="M44 48h4v-4h4v4h4v4h-4v4h-4v-4h-4z" fill="#2e2c33"/><circle cx="68" cy="52" r="3.6" fill="#a3245c"/><circle cx="75" cy="47" r="3.6" fill="#a3245c"/></svg>',
   gba: '<svg viewBox="0 0 120 72" aria-hidden="true"><rect x="6" y="14" width="108" height="46" rx="20" fill="#5a4fcf"/><rect x="34" y="18" width="52" height="38" rx="4" fill="#1d1b2b"/><rect x="40" y="23" width="40" height="27" fill="#8fb3ff"/><path d="M13 35h5v-5h5v5h5v5h-5v5h-5v-5h-5z" fill="#2a2550"/><circle cx="101" cy="33" r="4.6" fill="#2a2550"/><circle cx="93" cy="42" r="4.6" fill="#2a2550"/></svg>',
+  pce: '<svg viewBox="0 0 120 72" aria-hidden="true"><rect x="10" y="18" width="100" height="38" rx="8" fill="#ecebe6"/><rect x="16" y="24" width="88" height="26" rx="4" fill="#2b2a30"/><path d="M23 34h6v-6h6v6h6v6h-6v6h-6v-6h-6z" fill="#ecebe6"/><rect x="50" y="34" width="8" height="5" rx="1" fill="#8b8a92"/><rect x="62" y="34" width="8" height="5" rx="1" fill="#8b8a92"/><circle cx="84" cy="40" r="5.5" fill="#d43b3b"/><circle cx="97" cy="35" r="5.5" fill="#d43b3b"/><rect x="80" y="26" width="6" height="3" rx="1" fill="#f2793d"/><rect x="93" y="26" width="6" height="3" rx="1" fill="#f2793d"/></svg>',
+  a26: '<svg viewBox="0 0 120 72" aria-hidden="true"><rect x="34" y="34" width="52" height="30" rx="6" fill="#1d1c22"/><rect x="34" y="34" width="52" height="8" rx="4" fill="#33323a"/><rect x="57" y="8" width="7" height="34" rx="3.5" fill="#1d1c22"/><circle cx="60.5" cy="9" r="6" fill="#2c2b33"/><circle cx="44" cy="39" r="5" fill="#d2283c"/><path d="M40 64h40" stroke="#c8803a" stroke-width="3"/></svg>',
+  a78: '<svg viewBox="0 0 120 72" aria-hidden="true"><path d="M44 10h32c6 0 8 4 8 9v40c0 6-4 9-10 9H46c-6 0-10-3-10-9V19c0-5 2-9 8-9z" fill="#26252c"/><rect x="40" y="14" width="40" height="10" rx="3" fill="#a9a7b0"/><circle cx="60" cy="44" r="12" fill="#3b3a43"/><rect x="56" y="28" width="8" height="18" rx="4" fill="#5a5964"/><circle cx="43" cy="19" r="4" fill="#d94f8a"/><circle cx="77" cy="19" r="4" fill="#d94f8a"/></svg>',
+  ngp: '<svg viewBox="0 0 120 72" aria-hidden="true"><rect x="8" y="14" width="104" height="46" rx="18" fill="#2b2a33"/><rect x="38" y="18" width="44" height="38" rx="4" fill="#111"/><rect x="43" y="22" width="34" height="30" fill="#c6e0a8"/><circle cx="22" cy="37" r="8" fill="#4a4955"/><circle cx="22" cy="37" r="3" fill="#77768a"/><circle cx="96" cy="32" r="5" fill="#3fbf9f"/><circle cx="104" cy="42" r="5" fill="#3fbf9f"/></svg>',
+  ws: '<svg viewBox="0 0 120 72" aria-hidden="true"><rect x="8" y="16" width="104" height="42" rx="10" fill="#d9d4c4"/><rect x="36" y="20" width="48" height="34" rx="3" fill="#3b3a40"/><rect x="41" y="24" width="38" height="26" fill="#a8b89a"/><circle cx="17" cy="30" r="3" fill="#55545c"/><circle cx="23" cy="36" r="3" fill="#55545c"/><circle cx="17" cy="42" r="3" fill="#55545c"/><circle cx="11" cy="36" r="3" fill="#55545c"/><circle cx="97" cy="40" r="5" fill="#e0b03a"/><circle cx="105" cy="32" r="5" fill="#e0b03a"/></svg>',
+  vb: '<svg viewBox="0 0 120 72" aria-hidden="true"><rect x="8" y="10" width="104" height="30" rx="12" fill="#d22d2a"/><rect x="16" y="16" width="88" height="16" rx="8" fill="#1b1a1f"/><circle cx="42" cy="24" r="6" fill="#3a0c0c"/><circle cx="78" cy="24" r="6" fill="#3a0c0c"/><path d="M52 40v14M68 40v14" stroke="#2b2a30" stroke-width="5"/><path d="M42 66l18-12 18 12" stroke="#2b2a30" stroke-width="5" fill="none" stroke-linecap="round"/></svg>',
   md: '<svg viewBox="0 0 120 72" aria-hidden="true"><path d="M18 17h84c10 0 16 8 16 19s-6 22-16 22c-8 0-12-6-20-6H38c-8 0-12 6-20 6C8 58 2 47 2 36s6-19 16-19z" fill="#26252c"/><circle cx="26" cy="36" r="12" fill="#3a3942"/><path d="M22 32v-6h8v6h6v8h-6v6h-8v-6h-6v-8z" fill="#5d5b68"/><rect x="53" y="29" width="14" height="5" rx="2.5" fill="#c4323a"/><circle cx="78" cy="43" r="5.5" fill="#55535f"/><circle cx="91" cy="38" r="5.5" fill="#55535f"/><circle cx="104" cy="33" r="5.5" fill="#55535f"/></svg>'
 };
 const BIT_NAME = Object.fromEntries(Object.entries(B).map(([k, v]) => [v, k]));
@@ -341,7 +367,7 @@ function tick(t) {
   const dt = Math.min(100, t - (last || t)); last = t;
   const [p1, p2] = padMasks();
   if (++uiTick % 30 === 0) renderLocalPlayers();
-  if (net.ch && !net.playing && uiTick % 90 === 0) netPublish();  // a lost update is sent again
+  if (net.ch && !net.playing && uiTick % 30 === 0) { netPublish(); renderConn(); }  // keeps the ping fresh; a lost update is sent again
   if (view === 'home') homePad();
   if (!running || view !== 'play') return;
   if (net.playing) { netTick(dt, keyMask[1] | keyMask[2] | touchMask | p1 | p2); return; }
@@ -595,17 +621,21 @@ function renderLocalPlayers() {
 }
 
 /* ---------------- online play ----------------
-   Lockstep with input delay. Each player keeps, in their presence in a
-   named room of the page's live room, the last 40 frames of their own
-   input. A frame runs only once both players' inputs for it are known, so
-   both emulators see exactly the same inputs and stay in step. Each
-   player loads their own copy of the ROM; only button masks travel. */
-const WIN = 40;
+   Rollback with a small input delay. Each player publishes, in their
+   presence in the room, the last 40 frames of their own buttons. The game
+   never waits for the other player's buttons: it guesses them (the last ones
+   it saw) and, when the real ones arrive and differ, it goes back to that
+   frame from a saved state and runs the frames since then again. Each player
+   loads their own copy of the ROM; only button masks travel. Every 120
+   confirmed frames both compare a RAM checksum to spot a desync. */
+const WIN = 40, MAXRB = 10, SLOTS = MAXRB + 2;
 const net = {
   ns: null, ch: null, code: '', role: '', name: '', other: null, otherPeer: '',
-  epoch: 0, playing: false, delay: 5, N: 0, recorded: -1,
-  local: new Map(), remote: new Map(), remoteMax: -1, hashes: new Map(), ck: null,
-  stallSince: 0, lastSeen: 0, desync: false, unsub: null
+  epoch: 0, playing: false, delay: 2, N: 0, recorded: -1,
+  local: new Map(), remote: new Map(), used: new Map(), rconf: -1, verified: -1, hashes: new Map(), ck: null,
+  stallSince: 0, lastSeen: 0, desync: false, unsub: null,
+  rtt: 0, lastOtherT: 0, lastOtherAt: 0, lastEcho: 0, otherN: -1, otherNAt: 0, adv: 0, skipT: 0, uiTick: 0,
+  ring: [], scratch: 0, ringSz: 0, ringMod: null, rbCount: 0, rbFrames: 0, rbRecent: 0
 };
 /* Two ways to reach the other player, with the same shape (join, presence,
    onPeers, leave): the live room of a claude.ai artifact, or, on any other
@@ -620,7 +650,7 @@ function peerTransport() {
     join(name, role) {
       const id = PEER_PREFIX + name.replace(/^snes-/, '');
       const mine = {}, subs = [], errs = [];
-      let conn = null, other = null, otherId = '', peer, closed = false, lastSent = '';
+      let conn = null, other = null, otherId = '', peer, closed = false, lastSent = '', seq = 0, lastSeq = 0;
       const view = () => ({ peers: other ? [{ peer: otherId, isMe: false, sameTab: false, kind: 'viewer', presence: other }] : [], joined: [], left: [], updated: [] });
       const notify = () => subs.forEach(f => { try { f(view()); } catch (e) { console.warn(e); } });
       const fail = msg => errs.forEach(f => f(new Error(msg)));
@@ -629,14 +659,17 @@ function peerTransport() {
         const txt = JSON.stringify(mine);
         if (txt === lastSent) return;
         lastSent = txt;
-        try { conn.send(txt); } catch (e) {}
+        try { conn.send('{"s":' + (++seq) + ',"p":' + txt + '}'); } catch (e) {}
       };
       const attach = c => {
         if (conn && conn.open && c !== conn) { c.on('open', () => c.close()); return; }
-        conn = c; otherId = c.peer; lastSent = '';
+        conn = c; otherId = c.peer; lastSent = ''; lastSeq = 0;
         c.on('open', () => { send(); });
         c.on('data', d => {
-          try { const v = JSON.parse(typeof d === 'string' ? d : ''); if (v && typeof v === 'object') { other = v; notify(); } } catch (e) {}
+          try {   /* the channel is unordered (no waiting for a lost packet): keep only newer messages */
+            const v = JSON.parse(typeof d === 'string' ? d : '');
+            if (v && typeof v.s === 'number' && v.s > lastSeq && v.p && typeof v.p === 'object') { lastSeq = v.s; other = v.p; notify(); }
+          } catch (e) {}
         });
         c.on('close', () => { if (conn === c) { conn = null; other = null; notify(); } });
         c.on('error', () => {});
@@ -646,7 +679,7 @@ function peerTransport() {
         let opened = false;
         peer.on('open', () => {
           opened = true;
-          if (role !== 'host') attach(peer.connect(id, { reliable: true, serialization: 'raw' }));
+          if (role !== 'host') attach(peer.connect(id, { reliable: false, serialization: 'raw' }));
           resolve(ch);
         });
         peer.on('connection', c => { if (role === 'host') attach(c); else c.close(); });
@@ -685,6 +718,7 @@ roomPromise.then(ns => {
     ? 'Aquí la conexión es directa entre los dos navegadores. Para encontrarse usan el servidor público gratuito de PeerJS, sin cuentas. Algunas redes de empresa o colegio bloquean este tipo de conexión.'
     : 'En claude.ai, tu amigo necesita una cuenta de Claude y que compartas esta página con él desde el menú Compartir.';
   $('copyCode').textContent = ns && ns.kind === 'peer' && !inFrame ? 'Copiar enlace' : 'Copiar código';
+  $('shareCode').hidden = !(navigator.share && ns && ns.kind === 'peer' && !inFrame);
   for (const id of ['hostBtn', 'joinBtn']) $(id).disabled = !ns;
   if (ns && invite) netEnter(invite, 'guest');
 });
@@ -756,20 +790,37 @@ $('copyCode').addEventListener('click', () => {
     () => toast('No se pudo copiar; pásale esto: ' + text));
 });
 $('autoStart').addEventListener('change', () => renderNet());
-$('delay').addEventListener('change', e => { net.delay = +e.target.value; netPublish(); });
+$('shareCode').addEventListener('click', () => {
+  const url = inviteLink();
+  try {
+    navigator.share({ title: 'Arcade Retro', text: `Juega conmigo en Arcade Retro. Sala ${net.code}`, ...(url ? { url } : {}) }).catch(() => {});
+  } catch (e) {}
+});
+$('delay').addEventListener('change', () => { netPublish(); renderConn(); });
 
 function netPublish() {
   if (!net.ch) return;
   const from = Math.max(0, net.recorded - WIN + 1), inp = [];
   if (net.playing) for (let f = from; f <= net.recorded; f++) inp.push(net.local.get(f) | 0);
-  const np = { v: 1, code: net.code, role: net.role, name: net.name, hash: romKey || '', title: romName || '', sys: romSys || '',
-    epoch: net.epoch, delay: net.delay, f: net.playing ? net.recorded : -1, i: inp, ck: net.ck };
+  const now = Math.round(performance.now());
+  const np = { v: 2, code: net.code, role: net.role, name: net.name, hash: romKey || '', title: romName || '', sys: romSys || '',
+    epoch: net.epoch, delay: net.playing ? net.delay : chosenDelay(), f: net.playing ? net.recorded : -1, i: inp, ck: net.ck,
+    n: net.playing ? net.N : -1, t: now, e: net.lastOtherT ? [net.lastOtherT, Math.round(now - net.lastOtherAt)] : null };
   net.ch.presence({ np }).catch(() => {});
 }
 function readNp(p) {
   const np = p && p.presence && p.presence.np;
-  if (!np || typeof np !== 'object' || np.v !== 1 || np.code !== net.code) return null;
+  if (!np || typeof np !== 'object' || np.v !== 2 || np.code !== net.code) return null;
   return np;
+}
+/* input delay: with rollback a small delay is enough; on a slow link a little
+   more keeps corrections short. "auto" picks it from the measured ping. */
+function chosenDelay() {
+  const v = $('delay').value;
+  if (v !== 'auto' && v !== '') return Math.max(0, Math.min(10, +v | 0));
+  if (!net.rtt) return 2;
+  const oneWay = net.rtt / 2 / (1000 / fps);
+  return Math.max(1, Math.min(8, Math.ceil(oneWay) - (MAXRB - 4)));
 }
 function onPeers(change) {
   if (!net.ch) return;
@@ -781,10 +832,17 @@ function onPeers(change) {
   if (o && o.peer !== net.otherPeer) o = null;
   net.other = o ? readNp(o) : null;
   if (net.other) {
-    net.lastSeen = performance.now();
-    ingest(net.other);
-    if (net.role === 'guest' && !net.playing && net.other.epoch && net.other.epoch !== net.epoch && net.other.f >= 0) {
-      if (romBytes && net.other.hash === romKey) startNet(net.other.epoch, net.other.delay);
+    const now = performance.now(), x = net.other;
+    net.lastSeen = now;
+    if (x.t && x.t !== net.lastOtherT) { net.lastOtherT = x.t; net.lastOtherAt = now; }
+    if (Array.isArray(x.e) && x.e[0] && x.e[0] !== net.lastEcho) {          // ping: our own time, sent back
+      net.lastEcho = x.e[0];
+      const r = now - x.e[0] - (x.e[1] || 0);
+      if (r >= 0 && r < 5000) net.rtt = net.rtt ? net.rtt * 0.8 + r * 0.2 : r;
+    }
+    ingest(x);
+    if (net.role === 'guest' && !net.playing && x.epoch && x.epoch !== net.epoch && x.f >= 0) {
+      if (romBytes && x.hash === romKey) startNet(x.epoch, x.delay);
     }
   }
   renderNet();
@@ -794,17 +852,30 @@ function ingest(o) {
   const n = Math.min(o.i.length, 64), start = o.f - n + 1;
   for (let k = 0; k < n; k++) {
     const f = start + k;
-    if (f >= net.N && !net.remote.has(f)) net.remote.set(f, (o.i[o.i.length - n + k] | 0) & 0xfff);
+    if (f > net.verified && !net.remote.has(f)) net.remote.set(f, (o.i[o.i.length - n + k] | 0) & 0xffff);
   }
-  if (o.f > net.remoteMax) net.remoteMax = o.f;
+  while (net.remote.has(net.rconf + 1)) net.rconf++;
+  if (typeof o.n === 'number' && o.n >= 0) { net.otherN = o.n; net.otherNAt = performance.now(); }
   if (Array.isArray(o.ck) && net.hashes.has(o.ck[0]) && net.hashes.get(o.ck[0]) !== (o.ck[1] >>> 0)) net.desync = true;
+}
+/* the buttons the console has: anything else stays out of online play */
+function sysMask() {
+  const S = SYSTEMS[romSys];
+  return S ? S.order.reduce((m, n) => m | (1 << B[n]), 0xF0) : 0xFFF;
 }
 function startNet(epoch, delay) {
   if (!romBytes || !bootRom(true)) { toast('No se pudo iniciar la partida en línea'); return; }
-  net.epoch = epoch; net.delay = Math.max(1, Math.min(15, delay | 0)) || 5;
-  net.N = 0; net.local.clear(); net.remote.clear(); net.hashes.clear(); net.ck = null; net.desync = false;
+  const sz = M._emu_state_size();
+  if (net.ringMod !== M || net.ringSz !== sz) {
+    if (net.ringMod === M) for (const p of net.ring.concat(net.scratch || [])) M._free(p);
+    net.ring = []; for (let i = 0; i < SLOTS; i++) net.ring.push(M._malloc(sz));
+    net.scratch = M._malloc(sz); net.ringSz = sz; net.ringMod = M;
+  }
+  net.epoch = epoch; net.delay = Math.max(0, Math.min(10, delay | 0));
+  net.N = 0; net.local.clear(); net.remote.clear(); net.used.clear(); net.hashes.clear(); net.ck = null; net.desync = false;
   for (let f = 0; f < net.delay; f++) net.local.set(f, 0);
-  net.recorded = net.delay - 1; net.remoteMax = -1;
+  net.recorded = net.delay - 1; net.rconf = -1; net.verified = -1; net.otherN = -1; net.adv = 0;
+  net.rbCount = 0; net.rbFrames = 0; net.rbRecent = 0;
   net.playing = true; net.stallSince = 0; net.lastSeen = performance.now();
   running = true; paused = false; fast = false;
   $('drop').classList.add('hide');
@@ -823,80 +894,149 @@ function stopNet(msg) {
 }
 $('startNet').addEventListener('click', () => {
   if (net.playing || !net.other || !romBytes || net.other.hash !== romKey) return;
-  startNet(1 + Math.floor(Math.random() * 1e9), net.delay);
+  startNet(1 + Math.floor(Math.random() * 1e9), chosenDelay());
 });
+/* One frame of online play. The state at the start of every frame is kept, and
+   saved and reloaded before running it (so anything a core keeps outside its
+   save states starts the same way on both machines). When the other player's
+   buttons for a frame are not here yet, their last known buttons stand in. */
+function simFrame(live) {
+  const f = net.N, slot = net.ring[f % SLOTS];
+  M._emu_state_save(slot, net.ringSz); M._emu_state_load(slot, net.ringSz);
+  const known = net.remote.get(f);
+  const r = known !== undefined ? known : (net.remote.get(net.rconf) | 0);
+  net.used.set(f, r);
+  const l = net.local.get(f) | 0;
+  M._emu_set_pad(0, net.role === 'host' ? l : r);
+  M._emu_set_pad(1, net.role === 'host' ? r : l);
+  M._emu_run(); pushAudio(live);
+  net.N++;
+}
+/* rollback: their real buttons differ from the guess, so go back to that
+   frame and run the frames since then again, now with the right buttons */
+function rollback(from) {
+  const end = net.N;
+  M._emu_state_load(net.ring[from % SLOTS], net.ringSz);
+  net.N = from;
+  while (net.N < end) simFrame(false);
+  net.rbCount++; net.rbFrames += end - from; net.rbRecent = performance.now();
+}
+/* frames whose inputs are final on both sides: check guesses, and every 120
+   frames publish a checksum of the RAM after that frame */
+function verify() {
+  const top = Math.min(net.rconf, net.N - 1);
+  while (net.verified < top) {
+    const g = net.verified + 1;
+    if (net.used.get(g) !== net.remote.get(g)) { rollback(g); continue; }
+    net.verified = g;
+    if (g % 120 === 0) {
+      let h;
+      if (g + 1 === net.N) h = M._emu_ram_hash() >>> 0;
+      else {
+        M._emu_state_save(net.scratch, net.ringSz);
+        M._emu_state_load(net.ring[(g + 1) % SLOTS], net.ringSz);
+        h = M._emu_ram_hash() >>> 0;
+        M._emu_state_load(net.scratch, net.ringSz);
+      }
+      net.hashes.set(g, h); net.ck = [g, h];
+      for (const k of net.hashes.keys()) if (k < g - 1200) net.hashes.delete(k);
+    }
+    net.remote.delete(g - 4); net.used.delete(g - 4); net.local.delete(g - WIN - 4);
+  }
+}
 function netTick(dt, localMask) {
   const now = performance.now();
   if (now - net.lastSeen > 6000) { stopNet('Se perdió la conexión con tu amigo. Sigues jugando solo.'); return; }
+  localMask &= sysMask();
+  verify();
   acc += dt * fps / 1000;
   let budget = Math.floor(acc);
-  if (net.remoteMax - net.N > net.delay + 2) budget += 2;
-  budget = Math.min(6, budget);
+  /* stay in step with the other player: if we run ahead, give them a frame */
+  if (net.otherN >= 0) {
+    const theirs = net.otherN + ((now - net.otherNAt) + net.rtt / 2) / (1000 / fps);
+    net.adv = net.adv * 0.9 + (net.N - theirs) * 0.1;
+    if (net.adv > 1.5 && budget > 0 && now > (net.skipT || 0)) { budget--; net.skipT = now + 250; }
+  }
+  budget = Math.min(4, budget);
   let ran = 0;
   while (ran < budget) {
     const target = net.N + net.delay;
-    while (net.recorded < target) { net.recorded++; net.local.set(net.recorded, localMask & 0xfff); }
-    const r = net.remote.get(net.N);
-    if (r === undefined) break;
-    const l = net.local.get(net.N) | 0;
-    M._emu_set_pad(0, net.role === 'host' ? l : r);
-    M._emu_set_pad(1, net.role === 'host' ? r : l);
-    M._emu_run(); pushAudio(true);
-    if (net.N % 120 === 0) {
-      const h = M._emu_ram_hash() >>> 0;
-      net.hashes.set(net.N, h); net.ck = [net.N, h];
-      for (const k of net.hashes.keys()) if (k < net.N - 1200) net.hashes.delete(k);
-    }
-    net.local.delete(net.N - WIN - 4); net.remote.delete(net.N - 4);
-    net.N++; ran++;
+    while (net.recorded < target) { net.recorded++; net.local.set(net.recorded, localMask); }
+    if (net.N > net.rconf + MAXRB) break;          // too far past what we know: wait for them
+    simFrame(true); ran++;
   }
   acc = Math.max(0, Math.min(3, acc - ran));
   if (ran) { draw(); net.stallSince = 0; } else if (!net.stallSince) net.stallSince = now;
   netPublish();
   const badge = $('netBadge');
   const waiting = net.stallSince && now - net.stallSince > 400;
-  const text = net.desync ? 'La partida se desincronizó: salgan y vuelvan a empezar' : waiting ? 'Esperando a tu amigo…' : `En línea · ${net.role === 'host' ? 'J1' : 'J2'}`;
+  const ping = net.rtt ? ` · ${Math.round(net.rtt)} ms` : '';
+  const text = net.desync ? 'La partida se desincronizó: salgan y vuelvan a empezar' : waiting ? 'Esperando a tu amigo…' : `En línea · ${net.role === 'host' ? 'J1' : 'J2'}${ping}`;
   if (badge.textContent !== text) badge.textContent = text;
   badge.className = 'netbadge on' + (net.desync || waiting ? ' warn' : '');
+  if (++net.uiTick % 30 === 0) renderConn();
+}
+/* how good the link is, from the ping */
+function quality(rtt) {
+  if (!rtt) return ['', 'Midiendo la conexión…'];
+  const ms = Math.round(rtt);
+  if (rtt < 80) return ['q4', `Conexión excelente · ${ms} ms`];
+  if (rtt < 150) return ['q3', `Conexión buena · ${ms} ms`];
+  if (rtt < 250) return ['q2', `Conexión regular · ${ms} ms: puede haber pequeños saltos`];
+  return ['q1', `Conexión lenta · ${ms} ms: puede haber saltos`];
+}
+function renderConn() {
+  const [cls, text] = net.other ? quality(net.rtt) : ['', 'Sin conectar todavía'];
+  const sig = $('netSig'); if (sig.className !== 'sig ' + cls) sig.className = 'sig ' + cls;
+  let line = text;
+  if (net.playing) line += ` · retardo ${net.delay} ${net.delay === 1 ? 'cuadro' : 'cuadros'}` + (net.rbCount ? ` · ${net.rbCount} correcciones` : '');
+  else if ($('delay').value === 'auto' && net.role === 'host') line += ` · retardo automático: ${chosenDelay()}`;
+  if ($('netPing').textContent !== line) $('netPing').textContent = line;
 }
 function renderNet() {
   if ($('netRoom').hidden) return;
-  const me = `<div class="player"><span class="n p${net.role === 'host' ? 1 : 2}">${net.role === 'host' ? 1 : 2}</span><div>${esc(net.name)} (tú)<small>${romKey ? esc(romName) : 'Sin juego cargado'}</small></div></div>`;
+  const me = `<div class="player"><span class="n p${net.role === 'host' ? 1 : 2}">${net.role === 'host' ? 1 : 2}</span><div>${esc(net.name)} (tú)<small>${romKey ? esc(romName) : 'Sin juego cargado'}</small></div>${romKey ? '<span class="ready">Listo</span>' : ''}</div>`;
   let them;
+  const same = !!(net.other && romKey && net.other.hash === romKey);
   if (net.other) {
-    const same = romKey && net.other.hash === romKey;
     const nm = String(net.other.name || 'Tu amigo').slice(0, 20);
-    const what = !net.other.hash ? 'Aún no carga el juego' : same ? '<span class="ok">Mismo juego que tú</span>' : `<span class="bad">Tiene otro juego: ${esc(String(net.other.title || '').slice(0, 40))}</span>`;
-    them = `<div class="player"><span class="n p${net.role === 'host' ? 2 : 1}">${net.role === 'host' ? 2 : 1}</span><div>${esc(nm)}<small>${what}</small></div></div>`;
+    const what = !net.other.hash ? 'Aún no carga el juego' : same ? '<span class="ok">Mismo juego que tú</span>' : (romKey ? `<span class="bad">Tiene otro juego: ${esc(String(net.other.title || '').slice(0, 40))}</span>` : esc(String(net.other.title || '').slice(0, 40)));
+    them = `<div class="player"><span class="n p${net.role === 'host' ? 2 : 1}">${net.role === 'host' ? 2 : 1}</span><div>${esc(nm)}<small>${what}</small></div>${net.other.hash ? '<span class="ready">Listo</span>' : ''}</div>`;
   } else {
-    them = `<div class="player"><span class="n p${net.role === 'host' ? 2 : 1}">${net.role === 'host' ? 2 : 1}</span><div>Esperando a tu amigo…<small>Pásale el código de la sala</small></div></div>`;
+    them = `<div class="player wait"><span class="n p${net.role === 'host' ? 2 : 1}">${net.role === 'host' ? 2 : 1}</span><div>Esperando a tu amigo…<small>${inviteLink() ? 'Envíale el enlace de la sala' : 'Pásale el código de la sala'}</small></div></div>`;
   }
   const html = net.role === 'host' ? me + them : them + me;
   if ($('netPlayers').innerHTML !== html) $('netPlayers').innerHTML = html;
-  const ready = !!(net.other && romKey && net.other.hash === romKey);
+  const step = net.playing ? 3 : !net.other ? 1 : !same ? 2 : 3;
+  for (let i = 1; i <= 3; i++) {
+    const li = $('ns' + i), cls = i < step || (net.playing && i === 3) ? 'done' : i === step ? 'now' : '';
+    if (li.className !== cls) li.className = cls;
+  }
   let status;
-  if (net.playing) status = 'Jugando en línea.';
+  if (net.playing) status = 'Jugando en línea. Tus botones responden al instante; si la jugada de tu amigo llega tarde, el juego se corrige solo.';
   else if (!romKey && net.other && net.other.title) {
     const os = SYSTEMS[net.other.sys];
     status = `Carga tu copia de «${String(net.other.title).slice(0, 40)}»${os ? ` (${os.name})` : ''} para empezar.`;
   }
   else if (!romKey) status = 'Carga el juego antes de empezar.';
   else if (!net.other) status = inviteLink() ? 'Copia el enlace y envíaselo a tu amigo. Cuando entre, aparecerá aquí.' : 'Cuando tu amigo entre con el código, aparecerá aquí.';
-  else if (!ready) status = 'Los dos tienen que cargar exactamente la misma ROM.';
+  else if (!same) status = 'Los dos tienen que cargar exactamente la misma ROM.';
   else if (net.role === 'host') status = $('autoStart').checked ? 'Todo listo. La partida empieza en un momento…' : 'Todo listo. Pulsa Empezar partida.';
   else status = 'Todo listo. La partida empieza en un momento…';
   $('netStatus').textContent = status;
   const one = SYSTEMS[romSys || (net.other && net.other.sys)];
   $('netOne').textContent = one && one.pads === 1 ? `${one.name} tiene un solo mando: en línea, el jugador 1 controla el juego y el otro ve la misma partida.` : '';
-  if (ready && !net.playing && net.role === 'host' && $('autoStart').checked) {
+  if (same && !net.playing && net.role === 'host' && $('autoStart').checked) {
     if (!net.autoT) net.autoT = setTimeout(() => {
       net.autoT = 0;
-      if (!net.playing && net.other && romKey && net.other.hash === romKey && $('autoStart').checked) startNet(1 + Math.floor(Math.random() * 1e9), net.delay);
+      if (!net.playing && net.other && romKey && net.other.hash === romKey && $('autoStart').checked) startNet(1 + Math.floor(Math.random() * 1e9), chosenDelay());
     }, 1500);
   } else if (net.autoT) { clearTimeout(net.autoT); net.autoT = 0; }
   $('startNet').hidden = net.role !== 'host';
-  $('startNet').disabled = !ready || net.playing;
+  $('startNet').disabled = !same || net.playing;
   $('startNet').textContent = net.playing ? 'Jugando' : 'Empezar partida';
+  $('delayField').hidden = net.role !== 'host' || net.playing;
+  renderConn();
 }
 
 /* ---------------- views: home menu and play ---------------- */
@@ -1005,10 +1145,23 @@ function homePad() {
   }
 }
 $('startBtn').addEventListener('click', () => focusCard(curSys));
-$('hOnline').addEventListener('click', () => {
-  enterSystem(romSys || curSys || null);
+function openOnline() {
+  if (!enterSystem(romSys || curSys || null)) return false;
   selectTab($('t-multi')); setMode(true);
+  return true;
+}
+$('hOnline').addEventListener('click', () => {
+  if (!openOnline()) return;
+  if (net.ns && !net.ch) netEnter(randCode(), 'host');
 });
+$('hJoin').addEventListener('click', () => {
+  const c = $('hJoinCode').value.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (c.length < 4) { toast('Escribe el código que te pasó tu amigo'); return; }
+  if (!openOnline()) return;
+  $('joinCode').value = c;
+  if (net.ns && !net.ch) netEnter(c, 'guest');
+});
+$('hJoinCode').addEventListener('keydown', e => { if (e.key === 'Enter') $('hJoin').click(); });
 $('homeBtn').addEventListener('click', () => {
   if (net.playing) { toast('Sal de la partida en línea para volver al inicio'); return; }
   showView('home'); setTimeout(() => focusCard(curSys));
